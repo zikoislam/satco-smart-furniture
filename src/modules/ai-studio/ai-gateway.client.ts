@@ -36,13 +36,15 @@ function normalizeSecretEnv(raw: string | undefined, keyName: string): string | 
  * Priority: AI_GATEWAY_API_KEY -> FAL_KEY -> GEMINI_API_KEY -> OPENAI_API_KEY -> FALLBACK
  */
 export function detectVisionClientConfig(): AIVisionClientConfig {
-  const gatewayKey = normalizeSecretEnv(process.env.AI_GATEWAY_API_KEY, 'AI_GATEWAY_API_KEY');
+  const gatewayKey =
+    normalizeSecretEnv(process.env.AI_GATEWAY_API_KEY, 'AI_GATEWAY_API_KEY') ||
+    normalizeSecretEnv(process.env.VERCEL_OIDC_TOKEN, 'VERCEL_OIDC_TOKEN');
   if (gatewayKey) {
     return {
       provider: 'AI_GATEWAY',
       apiKey: gatewayKey,
       modelName:
-        process.env.AI_GATEWAY_IMAGE_MODEL?.trim() || 'google/gemini-2.5-flash-image-preview',
+        process.env.AI_GATEWAY_IMAGE_MODEL?.trim() || 'google/gemini-2.5-flash-image',
     };
   }
 
@@ -211,106 +213,116 @@ export async function generateOrEditImageViaGateway(
   }
 ): Promise<AIGeneratedImageResponse> {
   const imageModels = [
-    process.env.AI_GATEWAY_IMAGE_MODEL?.trim() || 'google/gemini-2.5-flash-image-preview',
-    'google/gemini-3.1-flash-image-preview',
+    process.env.AI_GATEWAY_IMAGE_MODEL?.trim() || 'google/gemini-2.5-flash-image',
+    'google/gemini-3.1-flash-image',
+    'google/gemini-3-pro-image',
   ];
+
+  // Try configured key first, plus VERCEL_OIDC_TOKEN if available and distinct
+  const oidcToken = normalizeSecretEnv(process.env.VERCEL_OIDC_TOKEN, 'VERCEL_OIDC_TOKEN');
+  const authCandidates = oidcToken && oidcToken !== apiKey ? [apiKey, oidcToken] : [apiKey];
 
   let lastErrorReason: string | undefined;
 
-  // Step 1: Multimodal Image Generation / Editing via chat/completions
-  for (const model of imageModels) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 32000);
+  for (const token of authCandidates) {
+    let authRejected = false;
 
-      const contentParts: any[] = [{ type: 'text', text: options.prompt }];
-      if (options.roomPhotoBase64) {
-        contentParts.push({
-          type: 'image_url',
-          image_url: { url: options.roomPhotoBase64 },
-        });
-      }
-      if (options.maskBase64) {
-        contentParts.push({
-          type: 'image_url',
-          image_url: { url: options.maskBase64 },
-        });
-      }
-
-      const response = await fetch(`${VERCEL_GATEWAY_BASE}/chat/completions`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          modalities: ['image', 'text'],
-          messages: [{ role: 'user', content: contentParts }],
-        }),
-      });
-
-      clearTimeout(timeout);
-
-      if (response.ok) {
-        const data = await response.json();
-        const extracted = extractImageUriFromPayload(data);
-        if (extracted) {
-          return { imageUri: extracted, providerUsed: 'AI_GATEWAY' };
-        }
-        lastErrorReason = `AI Gateway (${model}) returned text without image output`;
-      } else {
-        const errText = await response.text().catch(() => '');
-        lastErrorReason = `AI Gateway HTTP ${response.status}: ${errText.slice(0, 140)}`;
-        if (response.status === 401 || response.status === 402 || response.status === 403) {
-          break;
-        }
-      }
-    } catch (err: any) {
-      lastErrorReason = err?.message || 'AI Gateway timeout or network failure';
-    }
-  }
-
-  // Step 2: Text-to-image endpoint fallback on AI Gateway (only when not editing a room photo)
-  if (!options.roomPhotoBase64) {
-    const dedicatedModels = ['black-forest-labs/flux-1.1-pro', 'openai/gpt-image-1', 'openai/dall-e-3'];
-    for (const model of dedicatedModels) {
+    // Step 1: Multimodal Image Generation / Editing via chat/completions
+    for (const model of imageModels) {
       try {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 28000);
+        const timeout = setTimeout(() => controller.abort(), 32000);
 
-        const response = await fetch(`${VERCEL_GATEWAY_BASE}/images/generations`, {
+        const contentParts: any[] = [{ type: 'text', text: options.prompt }];
+        if (options.roomPhotoBase64) {
+          contentParts.push({
+            type: 'image_url',
+            image_url: { url: options.roomPhotoBase64 },
+          });
+        }
+        if (options.maskBase64) {
+          contentParts.push({
+            type: 'image_url',
+            image_url: { url: options.maskBase64 },
+          });
+        }
+
+        const response = await fetch(`${VERCEL_GATEWAY_BASE}/chat/completions`, {
           method: 'POST',
           signal: controller.signal,
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
             model,
-            prompt: options.prompt,
-            n: 1,
-            size: '1024x1024',
+            modalities: ['image', 'text'],
+            messages: [{ role: 'user', content: contentParts }],
           }),
         });
 
         clearTimeout(timeout);
+
         if (response.ok) {
           const data = await response.json();
           const extracted = extractImageUriFromPayload(data);
           if (extracted) {
             return { imageUri: extracted, providerUsed: 'AI_GATEWAY' };
           }
+          lastErrorReason = `AI Gateway (${model}) returned text without image output`;
         } else {
           const errText = await response.text().catch(() => '');
-          lastErrorReason = `AI Gateway Images HTTP ${response.status}: ${errText.slice(0, 140)}`;
+          lastErrorReason = `AI Gateway HTTP ${response.status}: ${errText.slice(0, 140)}`;
           if (response.status === 401 || response.status === 402 || response.status === 403) {
+            authRejected = true;
             break;
           }
         }
       } catch (err: any) {
-        lastErrorReason = err?.message || 'AI Gateway image generation error';
+        lastErrorReason = err?.message || 'AI Gateway timeout or network failure';
+      }
+    }
+
+    // Step 2: Dedicated Image Generation endpoint fallback on AI Gateway (text-to-image only)
+    if (!authRejected && !options.roomPhotoBase64) {
+      const dedicatedModels = ['bfl/flux-3-image', 'bfl/flux-2-pro', 'bfl/flux-pro-1.1', 'openai/gpt-image-1'];
+      for (const model of dedicatedModels) {
+        try {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 28000);
+
+          const response = await fetch(`${VERCEL_GATEWAY_BASE}/images/generations`, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              model,
+              prompt: options.prompt,
+              n: 1,
+              size: '1024x1024',
+            }),
+          });
+
+          clearTimeout(timeout);
+          if (response.ok) {
+            const data = await response.json();
+            const extracted = extractImageUriFromPayload(data);
+            if (extracted) {
+              return { imageUri: extracted, providerUsed: 'AI_GATEWAY' };
+            }
+          } else {
+            const errText = await response.text().catch(() => '');
+            lastErrorReason = `AI Gateway Images HTTP ${response.status}: ${errText.slice(0, 140)}`;
+            if (response.status === 401 || response.status === 402 || response.status === 403) {
+              break;
+            }
+          }
+        } catch (err: any) {
+          lastErrorReason = err?.message || 'AI Gateway image generation error';
+        }
       }
     }
   }
