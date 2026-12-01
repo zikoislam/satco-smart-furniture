@@ -44,3 +44,5 @@ next-env.d.ts
 .DS_Store
 Thumbs.db
 ".dev.err.log`n.dev.out.log"  
+
+docs/Ayan API Key.txt
