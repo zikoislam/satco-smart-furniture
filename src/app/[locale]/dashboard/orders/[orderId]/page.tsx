@@ -41,6 +41,8 @@ export default function OrderDetailPage() {
 
   const [order, setOrder] = useState<OrderDetailData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [outstanding, setOutstanding] = useState<any>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const token = localStorage.getItem('satco_access_token');
@@ -57,6 +59,9 @@ export default function OrderDetailPage() {
         if (json?.data) setOrder(json.data);
       })
       .finally(() => setLoading(false));
+
+    fetch(`/api/v1/admin/orders/${params.orderId}/outstanding`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.ok ? r.json() : null).then(j => { if (j?.data) setOutstanding(j.data); }).catch(() => {});
   }, [params?.orderId]);
 
   if (loading) {
@@ -132,6 +137,7 @@ export default function OrderDetailPage() {
               </span>
             </div>
 
+            <div className="mt-4 rounded-xl bg-stone-50 p-3 text-xs"><div className="font-semibold text-stone-800 mb-2">Settlements (BR-FIN-001)</div>{(outstanding?.settlements ?? []).length === 0 ? <p className="text-stone-500">No settlements recorded.</p> : (outstanding.settlements.map((s:any)=><div key={s.id} className="flex justify-between py-1 border-b border-stone-200 last:border-0"><span>{s.method} · {s.status}</span><span>{s.amountSar} SAR</span></div>))}<button onClick={async()=>{const token=localStorage.getItem('satco_access_token'); const amount=window.prompt('Amount SAR to record as cleared BANK_TRANSFER','1000'); if(!amount||!token) return; const res=await fetch('/api/v1/admin/settlements',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({orderId:order.id,method:'BANK_TRANSFER',amountSar:Number(amount)})}); const j=await res.json(); setNotice(j.message||'Done'); const o=await fetch(`/api/v1/admin/orders/${order.id}/outstanding`,{headers:{Authorization:`Bearer ${token}`}}).then(r=>r.json()).catch(()=>null); if(o?.data) setOutstanding(o.data);}} className="mt-2 rounded-lg bg-stone-900 px-3 py-2 text-white font-bold uppercase tracking-wider">Record Settlement</button>{notice && <p className="mt-2 text-emerald-700">{notice}</p>}</div>
             <div className="mt-4 space-y-2 border-t border-stone-100 pt-3 text-xs">
               {order.milestones.map((m) => (
                 <div key={m.milestone} className="flex items-center justify-between">

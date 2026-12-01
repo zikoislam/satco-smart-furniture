@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import AiSoftwareNavbar from '@/components/navigation/AiSoftwareNavbar';
 
+interface DispatchSettlement { id: string; method: string; status: string; amountSar: string; countsAsCollected?: boolean; }
 interface DispatchOrder {
   id: string;
   orderNumber: string;
@@ -39,6 +40,7 @@ interface DispatchOrder {
   itemsCount: number;
   itemsPreview: string[];
   installationStatus: string;
+  settlements?: DispatchSettlement[];
   scheduledDate: string | null;
   createdAt: string;
 }
@@ -235,6 +237,32 @@ export default function DispatchOrdersPage() {
     } finally {
       setActionLoading(false);
     }
+  };
+
+  const loadOutstanding = async (orderId: string) => {
+    try {
+      const token = localStorage.getItem('satco_access_token') || '';
+      const res = await fetch(`/api/v1/admin/orders/${orderId}/outstanding`, { headers: { Authorization: `Bearer ${token}` } });
+      const json = await res.json();
+      if (json?.data?.settlements) {
+        setOrders(prev => prev.map(o => o.id===orderId ? { ...o, settlements: json.data.settlements, paidAmountSar: json.data.paidSar ?? o.paidAmountSar, dueAmountSar: json.data.dueSar ?? o.dueAmountSar } : o));
+        setSelectedOrder(prev => prev && prev.id===orderId ? { ...prev, settlements: json.data.settlements, paidAmountSar: json.data.paidSar ?? prev.paidAmountSar, dueAmountSar: json.data.dueSar ?? prev.dueAmountSar } : prev);
+      }
+    } catch {}
+  };
+
+  const recordQuickSettlement = async (orderId: string) => {
+    const amount = window.prompt('Amount SAR to record as BANK_TRANSFER/CLEARED?', '1000');
+    if (!amount) return;
+    setActionLoading(true);
+    try {
+      const token = localStorage.getItem('satco_access_token') || '';
+      const res = await fetch('/api/v1/admin/settlements', { method:'POST', headers:{'Content-Type':'application/json', Authorization:`Bearer ${token}`}, body: JSON.stringify({ orderId, method:'BANK_TRANSFER', amountSar:Number(amount) }) });
+      const json = await res.json();
+      setNotice({ message: json.message || (res.ok?'Settlement recorded':'Settlement failed'), type: res.ok?'success':'error' });
+      await loadOutstanding(orderId);
+      fetchOrders();
+    } finally { setActionLoading(false); }
   };
 
   const filteredOrders = orders.filter((o) => {
@@ -491,7 +519,7 @@ export default function DispatchOrdersPage() {
                     <tr
                       key={order.id}
                       className="hover:bg-slate-800/40 transition-colors group cursor-pointer"
-                      onClick={() => setSelectedOrder(order)}
+                      onClick={() => { setSelectedOrder(order); loadOutstanding(order.id); }}
                     >
                       <td className="py-3 px-4 font-mono font-bold text-sky-400">
                         {order.orderNumber}
@@ -663,6 +691,7 @@ export default function DispatchOrdersPage() {
                   </button>
                 )}
 
+                <button disabled={actionLoading} onClick={() => recordQuickSettlement(selectedOrder.id)} className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 transition">{isAr ? 'تسجيل دفعة / تسوية' : 'Record Settlement'}</button>
                 {selectedOrder.status === 'DISPATCH_HOLD_DUE_PAYMENT' && (
                   <button
                     disabled={actionLoading}

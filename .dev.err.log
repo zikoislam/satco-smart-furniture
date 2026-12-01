@@ -1,1 +1,2 @@
  ⚠ Port 3000 is in use, trying 3001 instead.
+<w> [webpack.cache.PackFileCacheStrategy] Caching failed for pack: Error: ENOENT: no such file or directory, rename 'D:\furniture project for saudi\.next\cache\webpack\client-development\1.pack.gz_' -> 'D:\furniture project for saudi\.next\cache\webpack\client-development\1.pack.gz'
