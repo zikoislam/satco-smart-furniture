@@ -22,6 +22,11 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     );
   }
 
-  const result = await AIRoomInpaintingService.processRoomInpainting(parseResult.data);
+  const runtimeOidcToken = request.headers.get('x-vercel-oidc-token') || undefined;
+  const result = await AIRoomInpaintingService.processRoomInpainting(
+    parseResult.data,
+    undefined,
+    runtimeOidcToken
+  );
   return successResponse(result, 'Room photo in-painted successfully with AI furniture', 201);
 });

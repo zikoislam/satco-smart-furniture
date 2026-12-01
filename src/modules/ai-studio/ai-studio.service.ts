@@ -47,7 +47,8 @@ export class GenerativeAIService implements AIServiceInterface {
 
   async generateRoomConcept(
     input: GenerateConceptInput,
-    _companyId?: string
+    _companyId?: string,
+    runtimeOidcToken?: string
   ): Promise<GeneratedConceptResult> {
     const conceptId = crypto.randomUUID();
     const config = this.getVisionClientConfig();
@@ -124,21 +125,22 @@ export class GenerativeAIService implements AIServiceInterface {
     let providerUsed = config.provider;
     let fallbackReason: string | undefined;
 
-    if (process.env.NODE_ENV !== 'test' && config.apiKey) {
-      if (config.provider === 'AI_GATEWAY') {
-        const res = await generateOrEditImageViaGateway(config.apiKey, {
+    if (process.env.NODE_ENV !== 'test' && (config.apiKey || runtimeOidcToken)) {
+      if (config.provider === 'AI_GATEWAY' || (!config.apiKey && runtimeOidcToken)) {
+        const res = await generateOrEditImageViaGateway(config.apiKey || runtimeOidcToken || '', {
           prompt: visualPrompt,
           roomPhotoBase64: input.base64RoomPhoto,
+          runtimeOidcToken,
         });
         visualizationUri = res.imageUri;
         providerUsed = res.providerUsed;
         fallbackReason = res.fallbackReason;
-      } else if (config.provider === 'OPENAI') {
+      } else if (config.provider === 'OPENAI' && config.apiKey) {
         const res = await generateOrEditImageViaOpenAI(config.apiKey, { prompt: visualPrompt });
         visualizationUri = res.imageUri;
         providerUsed = res.providerUsed;
         fallbackReason = res.fallbackReason;
-      } else if (config.provider === 'GEMINI') {
+      } else if (config.provider === 'GEMINI' && config.apiKey) {
         const res = await generateOrEditImageViaGemini(config.apiKey, {
           prompt: visualPrompt,
           roomPhotoBase64: input.base64RoomPhoto,

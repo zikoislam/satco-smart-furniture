@@ -20,6 +20,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     );
   }
 
-  const concept = await aiService.generateRoomConcept(parseResult.data);
+  const runtimeOidcToken = request.headers.get('x-vercel-oidc-token') || undefined;
+  const concept = await aiService.generateRoomConcept(parseResult.data, undefined, runtimeOidcToken);
   return successResponse(concept, 'Concept generated successfully', 201);
 });

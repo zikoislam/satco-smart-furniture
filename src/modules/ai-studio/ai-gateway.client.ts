@@ -210,6 +210,7 @@ export async function generateOrEditImageViaGateway(
     prompt: string;
     roomPhotoBase64?: string;
     maskBase64?: string;
+    runtimeOidcToken?: string;
   }
 ): Promise<AIGeneratedImageResponse> {
   const imageModels = [
@@ -218,9 +219,12 @@ export async function generateOrEditImageViaGateway(
     'google/gemini-3-pro-image',
   ];
 
-  // Try configured key first, plus VERCEL_OIDC_TOKEN if available and distinct
-  const oidcToken = normalizeSecretEnv(process.env.VERCEL_OIDC_TOKEN, 'VERCEL_OIDC_TOKEN');
-  const authCandidates = oidcToken && oidcToken !== apiKey ? [apiKey, oidcToken] : [apiKey];
+  // Try configured key + Vercel request header OIDC token (x-vercel-oidc-token) + env OIDC token
+  const envOidc = normalizeSecretEnv(process.env.VERCEL_OIDC_TOKEN, 'VERCEL_OIDC_TOKEN');
+  const headerOidc = normalizeSecretEnv(options.runtimeOidcToken, 'VERCEL_OIDC_TOKEN');
+  const authCandidates = Array.from(
+    new Set([apiKey, headerOidc, envOidc].filter((v): v is string => Boolean(v)))
+  );
 
   let lastErrorReason: string | undefined;
 
