@@ -57,4 +57,8 @@ export class FxRateService {
     if (!record) throw new NotFoundError('FX rate not found', 'FX_RATE_NOT_FOUND');
     return { fxRateId: record.id, rate: toDecimal(record.rate.toString()).toFixed(6), effectiveFrom: record.effectiveFrom };
   }
+  /** BR-PRC-007: manual/ops refresh hook. Real provider integration is env-driven later. */
+  public static async refreshFromSource(rawInput: { companyId?: string; baseCurrency: string; quoteCurrency: string; rate: number; source?: string }) {
+    return this.upsert(rawInput.companyId, { ...rawInput, effectiveFrom: new Date().toISOString() });
+  }
 }

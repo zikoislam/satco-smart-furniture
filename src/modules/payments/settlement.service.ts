@@ -488,6 +488,15 @@ export class SettlementService {
     });
   }
 
+  public static async listReconciliation(limit = 100) {
+    const settlements = await prisma.paymentSettlement.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      include: { order: { select: { orderNumber: true, grandTotalSar: true, paidAmountSar: true, dueAmountSar: true } }, invoice: { select: { invoiceNumber: true, totalWithVatSar: true, status: true } } },
+    });
+    return { settlements: settlements.map((s) => ({ id: s.id, orderId: s.orderId, orderNumber: s.order?.orderNumber ?? null, invoiceId: s.invoiceId, invoiceNumber: s.invoice?.invoiceNumber ?? null, method: s.method, status: s.status, amountSar: toDecimal(s.amountSar.toString()).toFixed(2), clearedAt: s.clearedAt, bankReference: s.bankReference, allocationJson: s.allocationJson, orderDueSar: s.order ? toDecimal(s.order.dueAmountSar.toString()).toFixed(2) : null, orderPaidSar: s.order ? toDecimal(s.order.paidAmountSar.toString()).toFixed(2) : null })) };
+  }
+
   /** Outstanding balance as the system sees it (CLEARED money only). */
   public static async getOrderOutstanding(orderId: string) {
     const order = await prisma.order.findUnique({
