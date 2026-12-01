@@ -1,0 +1,16 @@
+
+> satco-furniture-platform@1.0.0 dev
+> next dev
+
+   ▲ Next.js 15.0.3
+   - Local:        http://localhost:3001
+   - Environments: .env
+
+ ✓ Starting...
+ ✓ Ready in 2.6s
+ ○ Compiling /src/middleware ...
+ ✓ Compiled /src/middleware in 662ms (127 modules)
+ ○ Compiling /[locale]/admin ...
+ ✓ Compiled /[locale]/admin in 5.4s (757 modules)
+ ✓ Compiled in 390ms (334 modules)
+ GET /en/admin 200 in 6774ms
