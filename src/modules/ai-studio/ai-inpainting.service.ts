@@ -3,6 +3,7 @@ import { RoomTypeEnum, InteriorStyleEnum, MatchedCatalogItem } from './ai-studio
 import { aiService } from './ai-studio.service';
 import {
   AIProviderType,
+  generateOrEditImageViaCloudflare,
   generateOrEditImageViaGateway,
   generateOrEditImageViaGemini,
   generateOrEditImageViaOpenAI,
@@ -79,7 +80,15 @@ export class AIRoomInpaintingService {
     let fallbackReason: string | undefined;
 
     if (process.env.NODE_ENV !== 'test' && (config.apiKey || runtimeOidcToken)) {
-      if (config.provider === 'AI_GATEWAY' || (!config.apiKey && runtimeOidcToken)) {
+      if (config.provider === 'CLOUDFLARE' && config.accountId && config.apiKey) {
+        const res = await generateOrEditImageViaCloudflare(config.accountId, config.apiKey, {
+          prompt: inpaintPrompt,
+          roomPhotoBase64: input.roomPhotoBase64,
+        });
+        finalImageUri = res.imageUri;
+        providerUsed = res.providerUsed;
+        fallbackReason = res.fallbackReason;
+      } else if (config.provider === 'AI_GATEWAY' || (!config.apiKey && runtimeOidcToken)) {
         const res = await generateOrEditImageViaGateway(config.apiKey || runtimeOidcToken || '', {
           prompt: inpaintPrompt,
           roomPhotoBase64: input.roomPhotoBase64,

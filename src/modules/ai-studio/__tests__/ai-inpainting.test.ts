@@ -6,7 +6,7 @@ import { aiService } from '@/modules/ai-studio/ai-studio.service';
 describe('AI Cloud Vision & In-Painting Integration Suite', () => {
   it('detects AI vision client provider config dynamically', () => {
     const config = aiService.getVisionClientConfig();
-    expect(['AI_GATEWAY', 'FAL', 'GEMINI', 'OPENAI', 'FALLBACK']).toContain(config.provider);
+    expect(['CLOUDFLARE', 'AI_GATEWAY', 'FAL', 'GEMINI', 'OPENAI', 'FALLBACK']).toContain(config.provider);
   });
 
   it('successfully processes room inpainting with segmentation replacement', async () => {

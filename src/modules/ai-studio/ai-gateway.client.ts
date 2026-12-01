@@ -1,8 +1,9 @@
-export type AIProviderType = 'AI_GATEWAY' | 'FAL' | 'GEMINI' | 'OPENAI' | 'FALLBACK';
+export type AIProviderType = 'CLOUDFLARE' | 'AI_GATEWAY' | 'FAL' | 'GEMINI' | 'OPENAI' | 'FALLBACK';
 
 export interface AIVisionClientConfig {
   provider: AIProviderType;
   apiKey?: string;
+  accountId?: string;
   modelName?: string;
 }
 
@@ -33,9 +34,21 @@ function normalizeSecretEnv(raw: string | undefined, keyName: string): string | 
 
 /**
  * Resolves the highest-priority configured AI provider from env variables.
- * Priority: AI_GATEWAY_API_KEY -> FAL_KEY -> GEMINI_API_KEY -> OPENAI_API_KEY -> FALLBACK
+ * Priority: CLOUDFLARE (free no-card tier) -> AI_GATEWAY -> FAL -> GEMINI -> OPENAI -> FALLBACK
  */
 export function detectVisionClientConfig(): AIVisionClientConfig {
+  const cfAccountId = normalizeSecretEnv(process.env.CLOUDFLARE_ACCOUNT_ID, 'CLOUDFLARE_ACCOUNT_ID');
+  const cfToken = normalizeSecretEnv(process.env.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN');
+  if (cfAccountId && cfToken) {
+    return {
+      provider: 'CLOUDFLARE',
+      accountId: cfAccountId,
+      apiKey: cfToken,
+      modelName:
+        process.env.CLOUDFLARE_IMAGE_MODEL?.trim() || '@cf/black-forest-labs/flux-1-schnell',
+    };
+  }
+
   const gatewayKey =
     normalizeSecretEnv(process.env.AI_GATEWAY_API_KEY, 'AI_GATEWAY_API_KEY') ||
     normalizeSecretEnv(process.env.VERCEL_OIDC_TOKEN, 'VERCEL_OIDC_TOKEN');
@@ -460,6 +473,96 @@ export async function generateOrEditImageViaOpenAI(
       imageUri: null,
       providerUsed: 'FALLBACK',
       fallbackReason: err?.message || 'OpenAI connection error',
+    };
+  }
+}
+
+/**
+ * Cloudflare Workers AI free-tier image generation & img2img adapter.
+ * Uses @cf/black-forest-labs/flux-1-schnell for text-to-image and
+ * @cf/runwayml/stable-diffusion-v1-5-img2img when transforming an uploaded room photo.
+ */
+export async function generateOrEditImageViaCloudflare(
+  accountId: string,
+  apiToken: string,
+  options: {
+    prompt: string;
+    roomPhotoBase64?: string;
+  }
+): Promise<AIGeneratedImageResponse> {
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 35000);
+
+    const isImg2Img = Boolean(options.roomPhotoBase64);
+    const model = isImg2Img
+      ? process.env.CLOUDFLARE_INPAINT_MODEL?.trim() ||
+        '@cf/runwayml/stable-diffusion-v1-5-img2img'
+      : process.env.CLOUDFLARE_IMAGE_MODEL?.trim() || '@cf/black-forest-labs/flux-1-schnell';
+
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
+
+    const bodyPayload: Record<string, any> = isImg2Img
+      ? {
+          prompt: options.prompt,
+          negative_prompt: 'blurry, low quality, distorted perspective, cartoon',
+          image_b64: (options.roomPhotoBase64 || '').replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''),
+          strength: 0.65,
+          num_steps: 20,
+          guidance: 7.5,
+        }
+      : {
+          prompt: options.prompt,
+          num_steps: 6,
+        };
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiToken}`,
+      },
+      body: JSON.stringify(bodyPayload),
+    });
+
+    clearTimeout(timeout);
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      return {
+        imageUri: null,
+        providerUsed: 'FALLBACK',
+        fallbackReason: `Cloudflare AI HTTP ${response.status}: ${errText.slice(0, 140)}`,
+      };
+    }
+
+    const contentType = response.headers.get('content-type') || '';
+    if (contentType.startsWith('image/')) {
+      const buf = Buffer.from(await response.arrayBuffer());
+      return {
+        imageUri: `data:${contentType.split(';')[0]};base64,${buf.toString('base64')}`,
+        providerUsed: 'CLOUDFLARE',
+      };
+    }
+
+    const data = await response.json();
+    const b64 = data?.result?.image;
+    if (typeof b64 === 'string' && b64.length > 0) {
+      const uri = b64.startsWith('data:image/') ? b64 : `data:image/jpeg;base64,${b64}`;
+      return { imageUri: uri, providerUsed: 'CLOUDFLARE' };
+    }
+
+    return {
+      imageUri: null,
+      providerUsed: 'FALLBACK',
+      fallbackReason: 'Cloudflare Workers AI returned no image payload',
+    };
+  } catch (err: any) {
+    return {
+      imageUri: null,
+      providerUsed: 'FALLBACK',
+      fallbackReason: err?.message || 'Cloudflare Workers AI connection error',
     };
   }
 }

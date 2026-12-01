@@ -88,7 +88,7 @@ export const GeneratedConceptResultSchema = z.object({
   matchedFurnitureItems: z.array(MatchedCatalogItemSchema),
   estimatedTotalSar: z.number().positive(),
   mandatoryMeasurementConfirmationRequired: z.literal(true),
-  providerUsed: z.enum(['AI_GATEWAY', 'GEMINI', 'OPENAI', 'FAL', 'FALLBACK']).optional(),
+  providerUsed: z.enum(['CLOUDFLARE', 'AI_GATEWAY', 'GEMINI', 'OPENAI', 'FAL', 'FALLBACK']).optional(),
   renderMode: z.enum(['PHOTOREALISTIC_AI', 'ARCHITECTURAL_FALLBACK']).optional(),
   appliedCommandSummaryEn: z.string().optional(),
   appliedCommandSummaryAr: z.string().optional(),

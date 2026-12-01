@@ -6,6 +6,7 @@ import {
 } from './ai-studio.types';
 import {
   detectVisionClientConfig,
+  generateOrEditImageViaCloudflare,
   generateOrEditImageViaGateway,
   generateOrEditImageViaGemini,
   generateOrEditImageViaOpenAI,
@@ -126,7 +127,15 @@ export class GenerativeAIService implements AIServiceInterface {
     let fallbackReason: string | undefined;
 
     if (process.env.NODE_ENV !== 'test' && (config.apiKey || runtimeOidcToken)) {
-      if (config.provider === 'AI_GATEWAY' || (!config.apiKey && runtimeOidcToken)) {
+      if (config.provider === 'CLOUDFLARE' && config.accountId && config.apiKey) {
+        const res = await generateOrEditImageViaCloudflare(config.accountId, config.apiKey, {
+          prompt: visualPrompt,
+          roomPhotoBase64: input.base64RoomPhoto,
+        });
+        visualizationUri = res.imageUri;
+        providerUsed = res.providerUsed;
+        fallbackReason = res.fallbackReason;
+      } else if (config.provider === 'AI_GATEWAY' || (!config.apiKey && runtimeOidcToken)) {
         const res = await generateOrEditImageViaGateway(config.apiKey || runtimeOidcToken || '', {
           prompt: visualPrompt,
           roomPhotoBase64: input.base64RoomPhoto,
