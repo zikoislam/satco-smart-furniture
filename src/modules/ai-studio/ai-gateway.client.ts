@@ -22,12 +22,21 @@ export interface AICommandRefinement {
 
 const VERCEL_GATEWAY_BASE = 'https://ai-gateway.vercel.sh/v1';
 
+function normalizeSecretEnv(raw: string | undefined, keyName: string): string | undefined {
+  if (!raw) return undefined;
+  let cleaned = raw.trim().replace(/^["']|["']$/g, '').trim();
+  const prefixRe = new RegExp(`^${keyName}=`, 'i');
+  cleaned = cleaned.replace(prefixRe, '').replace(/^Bearer\s+/i, '').trim();
+  cleaned = cleaned.replace(/^["']|["']$/g, '').trim();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 /**
  * Resolves the highest-priority configured AI provider from env variables.
  * Priority: AI_GATEWAY_API_KEY -> FAL_KEY -> GEMINI_API_KEY -> OPENAI_API_KEY -> FALLBACK
  */
 export function detectVisionClientConfig(): AIVisionClientConfig {
-  const gatewayKey = process.env.AI_GATEWAY_API_KEY?.trim();
+  const gatewayKey = normalizeSecretEnv(process.env.AI_GATEWAY_API_KEY, 'AI_GATEWAY_API_KEY');
   if (gatewayKey) {
     return {
       provider: 'AI_GATEWAY',
@@ -37,7 +46,7 @@ export function detectVisionClientConfig(): AIVisionClientConfig {
     };
   }
 
-  const falKey = process.env.FAL_KEY?.trim();
+  const falKey = normalizeSecretEnv(process.env.FAL_KEY, 'FAL_KEY');
   if (falKey) {
     return {
       provider: 'FAL',
@@ -46,7 +55,7 @@ export function detectVisionClientConfig(): AIVisionClientConfig {
     };
   }
 
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const geminiKey = normalizeSecretEnv(process.env.GEMINI_API_KEY, 'GEMINI_API_KEY');
   if (geminiKey) {
     return {
       provider: 'GEMINI',
@@ -55,7 +64,7 @@ export function detectVisionClientConfig(): AIVisionClientConfig {
     };
   }
 
-  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  const openaiKey = normalizeSecretEnv(process.env.OPENAI_API_KEY, 'OPENAI_API_KEY');
   if (openaiKey) {
     return {
       provider: 'OPENAI',
