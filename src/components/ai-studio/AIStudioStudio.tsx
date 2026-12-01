@@ -1244,9 +1244,13 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
             <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
               <span>
-                {isAr
-                  ? `تم التبديل للمخطط الهندسي التفاعلي (${activeFallbackReason})`
-                  : `Using parametric blueprint fallback (${activeFallbackReason})`}
+                {activeFallbackReason.includes('credit card') || activeFallbackReason.includes('HTTP 403')
+                  ? isAr
+                    ? 'تم استخدام المخطط الهندسي التفاعلي — لتفعيل الصور الواقعية أضف مفاتيح Cloudflare Workers AI المجانية أو بطاقة في Vercel Billing.'
+                    : 'Parametric blueprint active — add free Cloudflare Workers AI keys (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN) or a card in Vercel Billing for photorealistic renders.'
+                  : isAr
+                    ? `تم التبديل للمخطط الهندسي التفاعلي (${activeFallbackReason})`
+                    : `Using parametric blueprint fallback (${activeFallbackReason})`}
               </span>
             </div>
           )}
@@ -1326,7 +1330,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                   className={`w-full h-full object-cover transition-all duration-300 ${lightingConfig.filterClass}`}
                 />
                 <div className={`absolute inset-0 pointer-events-none ${lightingConfig.overlayClass}`} />
-                <div className="absolute top-3 left-3 bg-slate-950/85 text-emerald-400 border border-emerald-500/40 px-2.5 py-1 rounded-full text-[10px] font-mono">
+                <div className="absolute top-3 right-3 bg-slate-950/85 text-emerald-400 border border-emerald-500/40 px-2.5 py-1 rounded-full text-[10px] font-mono">
                   {lightingConfig.badgeText}
                 </div>
               </div>
