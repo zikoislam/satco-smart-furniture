@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useLocale } from 'next-intl';
 import Link from 'next/link';
 import {
@@ -20,11 +20,17 @@ import {
   SlidersHorizontal,
   ArrowUpRight,
   Wrench,
+  Paintbrush,
+  Eraser,
+  Wand2,
+  History,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   RoomType,
   InteriorStyle,
   GeneratedConceptResult,
+  MatchedCatalogItem,
 } from '@/modules/ai-studio/ai-studio.types';
 
 interface AIStudioStudioProps {
@@ -35,6 +41,18 @@ interface AIStudioStudioProps {
 }
 
 type LightingMode = 'DAYLIGHT_4000K' | 'WARM_2700K' | 'BRONZE_ACCENT';
+
+interface VersionSnapshot {
+  id: string;
+  mode: 'GENERATE' | 'INPAINT';
+  label: string;
+  imageUri: string;
+  providerUsed?: string;
+  renderMode?: string;
+  concept: GeneratedConceptResult | null;
+  inpaintData: any | null;
+  promptUsed: string;
+}
 
 const STYLE_PRESET_CHIPS = [
   {
@@ -59,6 +77,50 @@ const STYLE_PRESET_CHIPS = [
   },
 ];
 
+const QUICK_REFINE_PILLS = [
+  { id: 'matte-black', en: 'Matte Black U999', ar: 'أسود مطفي U999' },
+  { id: 'halifax-oak', en: 'Halifax Natural Oak', ar: 'بلوط هاليفاكس طبيعي' },
+  { id: 'add-led', en: 'Add Warm 2700K LED', ar: 'إضافة إنارة LED دافئة' },
+  { id: 'sliding-doors', en: 'Switch to Sliding Doors', ar: 'تغيير لأبواب سحاب' },
+];
+
+/**
+ * Compresses & downscales large mobile photos client-side before sending JSON
+ * so payloads stay well under serverless body limits while keeping crisp detail.
+ */
+async function compressImageFile(file: File, maxDim = 1280, quality = 0.85): Promise<string> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === 'string'
+        ? resolve(reader.result)
+        : reject(new Error('Failed to read image'));
+    reader.onerror = () => reject(new Error('Image read error'));
+    reader.readAsDataURL(file);
+  });
+
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const targetW = Math.max(1, Math.round(img.width * scale));
+      const targetH = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(rawUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => resolve(rawUrl);
+    img.src = rawUrl;
+  });
+}
+
 export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirmed }) => {
   const currentLocale = useLocale();
   const [lang, setLang] = useState<'ar' | 'en'>(currentLocale === 'ar' ? 'ar' : 'en');
@@ -70,6 +132,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
   const [roomType, setRoomType] = useState<RoomType>('BEDROOM');
   const [style, setStyle] = useState<InteriorStyle>('NEOCLASSICAL_SAUDI');
   const [prompt, setPrompt] = useState('');
+  const [refineCommand, setRefineCommand] = useState('');
   const [budgetTier, setBudgetTier] = useState<'ECONOMY' | 'PREMIUM' | 'LUXURY'>('PREMIUM');
   const [roomWidthM, setRoomWidthM] = useState<number>(4.0);
   const [roomLengthM, setRoomLengthM] = useState<number>(5.0);
@@ -79,8 +142,9 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
   const [isLoading, setIsLoading] = useState(false);
   const [concept, setConcept] = useState<GeneratedConceptResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [versions, setVersions] = useState<VersionSnapshot[]>([]);
 
-  // Phase 3: In-Painting & Before/After Slider States
+  // Phase 3: In-Painting, Brush Masking & Before/After Slider States
   const [uploadedPhotoBase64, setUploadedPhotoBase64] = useState<string | null>(null);
   const [photoFileName, setPhotoFileName] = useState<string | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<
@@ -90,6 +154,13 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
   const [compareSlider, setCompareSlider] = useState<number>(55);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Brush Masking Canvas
+  const [maskModeEnabled, setMaskModeEnabled] = useState(false);
+  const [brushSize, setBrushSize] = useState(28);
+  const [hasMaskStrokes, setHasMaskStrokes] = useState(false);
+  const isDrawingRef = useRef(false);
+  const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
   // Measurement confirmation modal (BR-AI-002)
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [wallWidth, setWallWidth] = useState(4000);
@@ -98,6 +169,15 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
   const [isSubmittingConfirm, setIsSubmittingConfirm] = useState(false);
   const [confirmedSuccess, setConfirmedSuccess] = useState(false);
 
+  // Reset mask canvas cleanly whenever a new photo is uploaded
+  useEffect(() => {
+    const canvas = maskCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    setHasMaskStrokes(false);
+  }, [uploadedPhotoBase64]);
+
   // Auto-calculated room layout recommendation
   const autoLayout = useMemo(() => {
     const safeW = Math.min(20, Math.max(1.5, Number(roomWidthM) || 4));
@@ -105,7 +185,6 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     const safeH = Math.min(6, Math.max(2.0, Number(ceilingHeightM) || 3));
     const areaSqm = +(safeW * safeL).toFixed(1);
 
-    // Recommended primary cabinetry run (leaves ergonomic clearance)
     const maxWallM = Math.max(safeW, safeL);
     const recommendedRunM = +(Math.max(1.8, maxWallM - 0.8)).toFixed(2);
     const recommendedRunMm = Math.round(recommendedRunM * 1000);
@@ -139,18 +218,25 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     };
   }, [roomWidthM, roomLengthM, ceilingHeightM, roomType]);
 
+  // Active matched items (works in BOTH Generate & Photo In-Paint mode!)
+  const activeMatchedItems: MatchedCatalogItem[] = useMemo(() => {
+    if (activeMode === 'INPAINT' && inpaintingResult?.matchedFurniturePieces?.length) {
+      return inpaintingResult.matchedFurniturePieces;
+    }
+    return concept?.matchedFurnitureItems || [];
+  }, [activeMode, inpaintingResult, concept]);
+
   // Automated Estimated BOM summary (from matched items or autoLayout fallback)
   const estimatedBom = useMemo(() => {
-    if (concept?.matchedFurnitureItems?.length) {
+    if (activeMatchedItems.length > 0) {
       let totalBoardAreaSqm = 0;
       let totalEdgeMeters = 0;
       let totalHinges = 0;
 
-      concept.matchedFurnitureItems.forEach((item) => {
+      activeMatchedItems.forEach((item) => {
         const w = item.suggestedWidthMm / 1000;
         const h = item.suggestedHeightMm / 1000;
         const d = item.suggestedDepthMm / 1000;
-        // Approximate carcass + doors + shelves surface area
         const itemArea = 2 * (w * h) + 2 * (h * d) + 4 * (w * d);
         totalBoardAreaSqm += itemArea;
         totalEdgeMeters += 2 * (w + h) * 3;
@@ -159,7 +245,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       });
 
       const boardArea = +totalBoardAreaSqm.toFixed(1);
-      const eggerSheets = Math.max(1, Math.ceil(boardArea / 5.2)); // 2800x2070mm minus kerf/waste
+      const eggerSheets = Math.max(1, Math.ceil(boardArea / 5.2));
       return {
         boardAreaSqm: boardArea,
         eggerSheets,
@@ -177,11 +263,15 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       rehauEdgeMeters: Math.round((w + h) * 8),
       blumHinges: autoLayout.bayCount * 4,
     };
-  }, [concept, autoLayout]);
+  }, [activeMatchedItems, autoLayout]);
 
   // ZATCA 15% VAT & 3-Stage Milestone Payment Breakdown
   const financialBreakdown = useMemo(() => {
-    const subtotal = concept?.estimatedTotalSar ?? Math.round(autoLayout.recommendedRunM * 2450);
+    const subtotal =
+      activeMatchedItems.length > 0
+        ? activeMatchedItems.reduce((sum, item) => sum + item.estimatedBasePriceSar, 0)
+        : Math.round(autoLayout.recommendedRunM * 2450);
+
     const vat15 = +(subtotal * 0.15).toFixed(2);
     const grandTotal = +(subtotal + vat15).toFixed(2);
     const stage1Deposit30 = +(grandTotal * 0.3).toFixed(2);
@@ -196,7 +286,25 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       stage2PreDispatch40,
       stage3Handover30,
     };
-  }, [concept, autoLayout.recommendedRunM]);
+  }, [activeMatchedItems, autoLayout.recommendedRunM]);
+
+  // Dynamic 3D Configurator handoff URL carrying exact AI-calculated parameters
+  const configuratorHref = useMemo(() => {
+    const primary = activeMatchedItems[0];
+    const w = primary?.suggestedWidthMm || autoLayout.recommendedRunMm;
+    const h = primary?.suggestedHeightMm || autoLayout.recommendedHeightMm;
+    const d = primary?.suggestedDepthMm || 600;
+    const doors = Math.max(2, Math.min(8, Math.floor(w / 600)));
+    const params = new URLSearchParams({
+      w: String(w),
+      h: String(h),
+      d: String(d),
+      doors: String(doors),
+      cat: roomType.toLowerCase(),
+      source: 'ai-studio',
+    });
+    return `/${lang}/configurator?${params.toString()}`;
+  }, [activeMatchedItems, autoLayout, roomType, lang]);
 
   // Lighting simulator CSS overlay & filter
   const lightingConfig = useMemo(() => {
@@ -235,25 +343,53 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     });
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setPhotoFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setUploadedPhotoBase64(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    setInpaintingResult(null);
+    setErrorMessage(null);
+    const compressed = await compressImageFile(file);
+    setUploadedPhotoBase64(compressed);
   };
 
-  const handleGenerate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Canvas brush handlers for DecAI wall masking
+  const getCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = maskCanvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  };
+
+  const paintMaskPoint = (x: number, y: number) => {
+    const canvas = maskCanvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.beginPath();
+    ctx.arc(x, y, brushSize, 0, Math.PI * 2);
+    ctx.fill();
+    setHasMaskStrokes(true);
+  };
+
+  const clearMaskCanvas = () => {
+    const canvas = maskCanvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    setHasMaskStrokes(false);
+  };
+
+  const executeGeneration = async (customPromptOverride?: string) => {
     setIsLoading(true);
     setConfirmedSuccess(false);
     setErrorMessage(null);
+
+    const activePrompt = customPromptOverride !== undefined ? customPromptOverride : prompt;
 
     try {
       const payload: any = {
@@ -266,8 +402,8 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
           heightMm: autoLayout.heightMm,
         },
       };
-      if (prompt && prompt.trim().length > 0) {
-        payload.userPrompt = prompt.trim();
+      if (activePrompt && activePrompt.trim().length > 0) {
+        payload.userPrompt = activePrompt.trim();
       }
 
       const res = await fetch('/api/v1/ai-studio/generate', {
@@ -278,17 +414,31 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setConcept(data.data);
+        const resultData: GeneratedConceptResult = data.data;
+        setConcept(resultData);
         setWallWidth(autoLayout.widthMm);
         setWallLength(autoLayout.lengthMm);
         setCeilingHeight(autoLayout.heightMm);
+        setVersions((prev) => [
+          {
+            id: resultData.conceptId,
+            mode: 'GENERATE',
+            label: `v${prev.length + 1}`,
+            imageUri: resultData.visualizationImageUri,
+            providerUsed: resultData.providerUsed,
+            renderMode: resultData.renderMode,
+            concept: resultData,
+            inpaintData: null,
+            promptUsed: activePrompt,
+          },
+          ...prev.slice(0, 5),
+        ]);
       } else {
         setErrorMessage(
           data?.message || (isAr ? 'فشل توليد التصميم الذكي' : 'Failed to generate room concept')
         );
       }
     } catch (err: any) {
-      console.error('Failed to generate AI concept', err);
       setErrorMessage(
         err?.message ||
           (isAr ? 'خطأ في الاتصال بمحرك الذكاء الاصطناعي' : 'Network error connecting to SATCO AI Core')
@@ -298,8 +448,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     }
   };
 
-  const handleInpaint = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeInpaint = async (customPromptOverride?: string) => {
     if (!uploadedPhotoBase64) {
       setErrorMessage(
         isAr
@@ -312,22 +461,44 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     setIsLoading(true);
     setErrorMessage(null);
 
+    const activePrompt = customPromptOverride !== undefined ? customPromptOverride : prompt;
+    const maskBase64 =
+      hasMaskStrokes && maskCanvasRef.current
+        ? maskCanvasRef.current.toDataURL('image/png')
+        : undefined;
+
     try {
       const res = await fetch('/api/v1/ai-studio/inpaint', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           roomPhotoBase64: uploadedPhotoBase64,
+          wallSegmentationMaskBase64: maskBase64,
           roomType,
           targetStyle: style,
           replaceItemType: replaceTarget,
-          customDirectives: prompt || undefined,
+          customDirectives: activePrompt?.trim() || undefined,
         }),
       });
 
       const data = await res.json();
       if (res.ok && data.success) {
         setInpaintingResult(data.data);
+        setMaskModeEnabled(false);
+        setVersions((prev) => [
+          {
+            id: data.data.inpaintingId,
+            mode: 'INPAINT',
+            label: `v${prev.length + 1} Photo`,
+            imageUri: data.data.inpaintedVisualizationUri,
+            providerUsed: data.data.providerUsed,
+            renderMode: data.data.renderMode,
+            concept: null,
+            inpaintData: data.data,
+            promptUsed: activePrompt,
+          },
+          ...prev.slice(0, 5),
+        ]);
       } else {
         setErrorMessage(data?.message || (isAr ? 'فشلت معالجة الصورة' : 'In-painting failed'));
       }
@@ -337,6 +508,40 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       );
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleGenerate = (e: React.FormEvent) => {
+    e.preventDefault();
+    executeGeneration();
+  };
+
+  const handleInpaint = (e: React.FormEvent) => {
+    e.preventDefault();
+    executeInpaint();
+  };
+
+  const handleRefineApply = (pillText?: string) => {
+    const addition = (pillText || refineCommand).trim();
+    if (!addition) return;
+    const combined = prompt.trim() ? `${prompt.trim()}, ${addition}` : addition;
+    setPrompt(combined);
+    if (!pillText) setRefineCommand('');
+
+    if (activeMode === 'INPAINT' && uploadedPhotoBase64) {
+      executeInpaint(combined);
+    } else {
+      executeGeneration(combined);
+    }
+  };
+
+  const handleSelectVersion = (ver: VersionSnapshot) => {
+    setActiveMode(ver.mode);
+    setPrompt(ver.promptUsed);
+    if (ver.mode === 'INPAINT' && ver.inpaintData) {
+      setInpaintingResult(ver.inpaintData);
+    } else if (ver.concept) {
+      setConcept(ver.concept);
     }
   };
 
@@ -378,6 +583,13 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     }
   };
 
+  const activeProviderUsed =
+    activeMode === 'INPAINT' ? inpaintingResult?.providerUsed : concept?.providerUsed;
+  const activeRenderMode =
+    activeMode === 'INPAINT' ? inpaintingResult?.renderMode : concept?.renderMode;
+  const activeFallbackReason =
+    activeMode === 'INPAINT' ? inpaintingResult?.fallbackReason : concept?.fallbackReason;
+
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
@@ -405,8 +617,8 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
           </h2>
           <p className="text-xs md:text-sm text-slate-400 mt-1">
             {isAr
-              ? 'ذكاء اصطناعي متكامل لحساب المقاسات، قائمة المواد (BOM)، والأسعار مع ضريبة القيمة المضافة ١٥٪'
-              : 'Intelligent room layout, live lighting simulation, Austrian Egger specs, automated BOM & ZATCA 15% VAT breakdown.'}
+              ? 'ريندر واقعي للغرف بالذكاء الاصطناعي + فرش الجدران الذكي + قائمة المواد والأسعار ZATCA ١٥٪'
+              : 'DecAI-grade room visualization, interactive brush wall masking, Austrian Egger BOM & ZATCA 15% VAT.'}
           </p>
         </div>
 
@@ -468,7 +680,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
               }`}
             >
               <UploadCloud className="w-3.5 h-3.5" />
-              <span>{isAr ? 'معالجة صورتك (Before/After)' : 'Photo In-Paint'}</span>
+              <span>{isAr ? 'تعديل صورتك (In-Paint)' : 'Photo In-Paint'}</span>
             </button>
           </div>
         </div>
@@ -482,6 +694,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
             <span>{errorMessage}</span>
           </div>
           <button
+            type="button"
             onClick={() => setErrorMessage(null)}
             className="text-rose-400 font-bold hover:text-white"
           >
@@ -492,8 +705,8 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
 
       {/* Main Dual Grid */}
       <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-7 mt-6">
-        {/* Left Column: Controls, Dimensions Auto-Calculator & Preset Chips */}
-        <div className="lg:col-span-5 space-y-5">
+        {/* Left Column: Controls, Dimensions Auto-Calculator & Shared Preset/Command Bar */}
+        <div className="lg:col-span-5 space-y-4">
           {activeMode === 'GENERATE' ? (
             <form onSubmit={handleGenerate} className="space-y-4">
               {/* Room Type & Style */}
@@ -513,6 +726,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                     <option value="LIVING_ROOM">{isAr ? 'صالة معيشة و TV' : 'Living Room & TV'}</option>
                     <option value="KITCHEN">{isAr ? 'مطبخ ألماني ذكي' : 'Modular Kitchen'}</option>
                     <option value="HOME_OFFICE">{isAr ? 'مكتب منزلي' : 'Home Office'}</option>
+                    <option value="DINING_ROOM">{isAr ? 'غرفة طعام' : 'Dining Room'}</option>
                   </select>
                 </div>
 
@@ -537,6 +751,9 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                     <option value="JAPANDI">{isAr ? 'ياباندي هادئ' : 'Japandi Calm'}</option>
                     <option value="SCANDINAVIAN">
                       {isAr ? 'اسكندنافي دافئ' : 'Scandinavian Warm'}
+                    </option>
+                    <option value="TRADITIONAL_NAJDI_FUSION">
+                      {isAr ? 'نجدي تراثي مطور' : 'Najdi Heritage Fusion'}
                     </option>
                   </select>
                 </div>
@@ -649,77 +866,13 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                   ))}
                 </div>
               </div>
-
-              {/* Phase 1: Interactive Style Preset Chips */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                  {isAr
-                    ? 'اقتراحات ذكية بضغطة واحدة (Preset Chips)'
-                    : 'One-Click Intelligent Style Presets'}
-                </label>
-                <div className="flex flex-wrap gap-1.5 mb-2.5">
-                  {STYLE_PRESET_CHIPS.map((chip) => {
-                    const text = isAr ? chip.labelAr : chip.labelEn;
-                    const active = prompt.includes(text);
-                    return (
-                      <button
-                        key={chip.id}
-                        type="button"
-                        onClick={() => handlePresetClick(chip.labelEn, chip.labelAr)}
-                        className={`text-[11px] px-2.5 py-1 rounded-full border transition font-medium ${
-                          active
-                            ? 'bg-sky-500/25 border-sky-400 text-sky-200'
-                            : 'bg-[#0F172A] border-slate-700/80 text-slate-300 hover:border-amber-400/60 hover:text-amber-300'
-                        }`}
-                      >
-                        + {text}
-                      </button>
-                    );
-                  })}
-                </div>
-                <textarea
-                  rows={2}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? 'أضف تفاصيل مخصصة أو اختر من الاقتراحات أعلاه...'
-                      : 'Add custom details or click preset chips above...'
-                  }
-                  className="w-full bg-[#0F172A]/90 border border-slate-700/80 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full py-3.5 px-6 rounded-2xl font-black text-xs sm:text-sm bg-gradient-to-r from-sky-500 via-indigo-500 to-amber-500 hover:from-sky-400 hover:to-amber-400 text-white shadow-xl shadow-sky-500/25 transition duration-200 disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {isLoading ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>
-                      {isAr
-                        ? 'جاري تحليل الغرفة وتوليد المخطط...'
-                        : 'Analyzing Dimensions & Rendering AI Concept...'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4 text-amber-200 animate-pulse" />
-                    <span>
-                      {isAr ? 'توليد التصميم والمواصفات الهندسية ✨' : 'Generate AI Concept & Specs ✨'}
-                    </span>
-                  </>
-                )}
-              </button>
             </form>
           ) : (
-            /* In-Painting Form */
-            <form onSubmit={handleInpaint} className="space-y-4">
+            /* In-Painting Controls + Interactive Brush Wall Masking */
+            <div className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold uppercase text-slate-400 mb-1.5">
-                  {isAr ? 'ارفع صورة غرفتك الفارغة أو الحالية' : 'Upload Empty or Current Room Photo'}
+                  {isAr ? '١. ارفع صورة غرفتك الفارغة أو الحالية' : '1. Upload Room Photo'}
                 </label>
                 <input
                   type="file"
@@ -730,89 +883,249 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                 />
                 <div
                   onClick={() => fileInputRef.current?.click()}
-                  className="border-2 border-dashed border-slate-700 hover:border-amber-400 rounded-2xl p-6 text-center cursor-pointer bg-[#0F172A]/80 backdrop-blur-md transition"
+                  className="border-2 border-dashed border-slate-700 hover:border-amber-400 rounded-2xl p-4 text-center cursor-pointer bg-[#0F172A]/80 backdrop-blur-md transition"
                 >
-                  <UploadCloud className="w-8 h-8 text-amber-400 mx-auto mb-2" />
+                  <UploadCloud className="w-7 h-7 text-amber-400 mx-auto mb-1.5" />
                   <div className="text-xs font-bold text-white">
                     {photoFileName
                       ? photoFileName
                       : isAr
-                        ? 'اضغط لاختيار صورة من جهازك أو جوالك'
-                        : 'Click to upload room photo for Before/After AI'}
+                        ? 'اضغط لاختيار صورة (يتم ضغطها تلقائياً)'
+                        : 'Click to upload room photo (auto-compressed)'}
                   </div>
-                  <div className="text-[10px] text-slate-500 mt-1">PNG, JPG, WEBP (Max 10MB)</div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">PNG, JPG, WEBP</div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-400 mb-1.5">
-                  {isAr ? 'الهدف المراد تعديله' : 'Replacement Target'}
-                </label>
-                <select
-                  value={replaceTarget}
-                  onChange={(e) => setReplaceTarget(e.target.value as any)}
-                  className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-4 py-2.5 text-xs font-medium focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                >
-                  <option value="EMPTY_WALL">
-                    {isAr ? 'جدار فارغ (تركيب خزانة مخصصة)' : 'Empty Wall (Custom Millimeter Wardrobe)'}
-                  </option>
-                  <option value="EXISTING_WARDROBE">
-                    {isAr ? 'استبدال دولاب قديم بخزانة ذكية' : 'Replace Old Wardrobe with Smart Cabinetry'}
-                  </option>
-                  <option value="OLD_CABINET">
-                    {isAr ? 'استبدال وحدة تلفزيون معلقة' : 'Replace Floating TV Unit / Console'}
-                  </option>
-                  <option value="ENTIRE_ROOM">
-                    {isAr ? 'إعادة تصميم الغرفة بالكامل' : 'Complete Room Makeover'}
-                  </option>
-                </select>
-              </div>
+              {/* DecAI-Style Interactive Brush Wall Masking Canvas */}
+              {uploadedPhotoBase64 && (
+                <div className="p-3 rounded-2xl bg-[#0F172A]/90 border border-sky-500/30 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMaskModeEnabled((v) => !v)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                        maskModeEnabled
+                          ? 'bg-sky-500 text-white border-sky-400 shadow-sm'
+                          : 'bg-[#0B1120] text-sky-300 border-sky-500/40 hover:bg-sky-500/15'
+                      }`}
+                    >
+                      <Paintbrush className="w-3.5 h-3.5" />
+                      <span>
+                        {maskModeEnabled
+                          ? isAr
+                            ? 'جاري الرسم: مرر على الجدار'
+                            : 'Brush Active: Paint Target Wall'
+                          : isAr
+                            ? 'تحديد الجدار بالفرشاة (اختياري)'
+                            : 'Brush Mask Target Wall (Optional)'}
+                      </span>
+                    </button>
 
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-400 mb-1.5">
-                  {isAr ? 'النمط المفضل' : 'Target Luxury Style'}
-                </label>
-                <select
-                  value={style}
-                  onChange={(e) => setStyle(e.target.value as InteriorStyle)}
-                  className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-4 py-2.5 text-xs font-medium focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                >
-                  <option value="NEOCLASSICAL_SAUDI">
-                    {isAr ? 'نيوكلاسيكي سعودي فاخر' : 'Neoclassical Saudi Luxury'}
-                  </option>
-                  <option value="MODERN_MINIMALIST">
-                    {isAr ? 'عصري انسيابي' : 'Modern Minimalist'}
-                  </option>
-                  <option value="CONTEMPORARY_LUXURY">
-                    {isAr ? 'فخامة معاصرة' : 'Contemporary Luxury'}
-                  </option>
-                </select>
-              </div>
+                    {hasMaskStrokes && (
+                      <button
+                        type="button"
+                        onClick={clearMaskCanvas}
+                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25"
+                      >
+                        <Eraser className="w-3 h-3" />
+                        <span>{isAr ? 'مسح التحديد' : 'Clear Mask'}</span>
+                      </button>
+                    )}
+                  </div>
 
-              <button
-                type="submit"
-                disabled={isLoading || !uploadedPhotoBase64}
-                className="w-full py-3.5 px-6 rounded-2xl font-black text-xs sm:text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-xl shadow-amber-500/20 transition duration-200 disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {isLoading ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>
-                      {isAr ? 'جاري تركيب الأثاث بالذكاء الاصطناعي...' : 'Inpainting AI Furniture...'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4" />
-                    <span>
-                      {isAr
-                        ? 'تطبيق الأثاث ومعاينة قبل/بعد 📸'
-                        : 'Apply AI Furniture & Compare Before/After 📸'}
-                    </span>
-                  </>
-                )}
-              </button>
-            </form>
+                  {maskModeEnabled && (
+                    <div className="flex items-center gap-2 text-[10px] text-slate-300">
+                      <span>{isAr ? 'حجم الفرشاة:' : 'Brush Size:'}</span>
+                      <input
+                        type="range"
+                        min={12}
+                        max={64}
+                        value={brushSize}
+                        onChange={(e) => setBrushSize(Number(e.target.value))}
+                        className="flex-1 accent-sky-400"
+                      />
+                      <span className="font-mono">{brushSize}px</span>
+                    </div>
+                  )}
+
+                  <div className="relative rounded-xl overflow-hidden border border-slate-700 aspect-[16/10] bg-slate-950">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={uploadedPhotoBase64}
+                      alt="Room base for masking"
+                      className="w-full h-full object-cover select-none pointer-events-none"
+                    />
+                    <canvas
+                      ref={maskCanvasRef}
+                      width={640}
+                      height={400}
+                      onPointerDown={(e) => {
+                        if (!maskModeEnabled) return;
+                        isDrawingRef.current = true;
+                        const { x, y } = getCanvasCoords(e);
+                        paintMaskPoint(x, y);
+                      }}
+                      onPointerMove={(e) => {
+                        if (!maskModeEnabled || !isDrawingRef.current) return;
+                        const { x, y } = getCanvasCoords(e);
+                        paintMaskPoint(x, y);
+                      }}
+                      onPointerUp={() => {
+                        isDrawingRef.current = false;
+                      }}
+                      onPointerLeave={() => {
+                        isDrawingRef.current = false;
+                      }}
+                      className={`absolute inset-0 w-full h-full touch-none ${
+                        maskModeEnabled ? 'cursor-crosshair' : 'pointer-events-none'
+                      }`}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                    {isAr ? 'الهدف المراد تعديله' : 'Replacement Target'}
+                  </label>
+                  <select
+                    value={replaceTarget}
+                    onChange={(e) => setReplaceTarget(e.target.value as any)}
+                    className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-medium focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                  >
+                    <option value="EMPTY_WALL">
+                      {isAr ? 'جدار فارغ (تركيب خزانة)' : 'Empty Wall (Fitted Wardrobe)'}
+                    </option>
+                    <option value="EXISTING_WARDROBE">
+                      {isAr ? 'استبدال دولاب قديم' : 'Replace Old Wardrobe'}
+                    </option>
+                    <option value="OLD_CABINET">
+                      {isAr ? 'وحدة تلفزيون معلقة' : 'Floating TV Unit / Console'}
+                    </option>
+                    <option value="ENTIRE_ROOM">
+                      {isAr ? 'إعادة تصميم الغرفة بالكامل' : 'Complete Room Makeover'}
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-400 mb-1.5">
+                    {isAr ? 'النمط المفضل' : 'Target Luxury Style'}
+                  </label>
+                  <select
+                    value={style}
+                    onChange={(e) => setStyle(e.target.value as InteriorStyle)}
+                    className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-medium focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                  >
+                    <option value="NEOCLASSICAL_SAUDI">
+                      {isAr ? 'نيوكلاسيكي سعودي فاخر' : 'Neoclassical Saudi'}
+                    </option>
+                    <option value="MODERN_MINIMALIST">
+                      {isAr ? 'عصري انسيابي' : 'Modern Minimalist'}
+                    </option>
+                    <option value="CONTEMPORARY_LUXURY">
+                      {isAr ? 'فخامة معاصرة + LED' : 'Contemporary Luxury'}
+                    </option>
+                    <option value="JAPANDI">{isAr ? 'ياباندي هادئ' : 'Japandi Calm'}</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Shared Intelligent Style Preset Chips + AI Command Box (Works in BOTH modes!) */}
+          <div className="space-y-2.5">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              {isAr
+                ? 'أوامر التصميم الذكية (بضغطة واحدة أو كتابة)'
+                : 'AI Design Commands & Preset Chips'}
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {STYLE_PRESET_CHIPS.map((chip) => {
+                const text = isAr ? chip.labelAr : chip.labelEn;
+                const active = prompt.includes(text);
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => handlePresetClick(chip.labelEn, chip.labelAr)}
+                    className={`text-[11px] px-2.5 py-1 rounded-full border transition font-medium ${
+                      active
+                        ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                        : 'bg-[#0F172A] border-slate-700/80 text-slate-300 hover:border-amber-400/60 hover:text-amber-300'
+                    }`}
+                  >
+                    + {text}
+                  </button>
+                );
+              })}
+            </div>
+            <textarea
+              rows={2}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder={
+                isAr
+                  ? 'مثال: خزانة 3.6 متر بلوط هاليفاكس 6 أبواب مع زجاج برونزي وإنارة LED دافئة...'
+                  : 'e.g. 3.6m bronze glass wardrobe 6 doors with Halifax Oak and warm LED...'
+              }
+              className="w-full bg-[#0F172A]/90 border border-slate-700/80 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:ring-2 focus:ring-sky-500 focus:outline-none"
+            />
+          </div>
+
+          {/* Primary Action Button */}
+          {activeMode === 'GENERATE' ? (
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={handleGenerate}
+              className="w-full py-3.5 px-6 rounded-2xl font-black text-xs sm:text-sm bg-gradient-to-r from-sky-500 via-indigo-500 to-amber-500 hover:from-sky-400 hover:to-amber-400 text-white shadow-xl shadow-sky-500/25 transition duration-200 disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {isLoading ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>
+                    {isAr
+                      ? 'جاري توليد التصميم بالذكاء الاصطناعي...'
+                      : 'Rendering AI Photorealistic Concept...'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4 text-amber-200 animate-pulse" />
+                  <span>
+                    {isAr ? 'توليد التصميم والمواصفات الهندسية ✨' : 'Generate AI Concept & Specs ✨'}
+                  </span>
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isLoading || !uploadedPhotoBase64}
+              onClick={handleInpaint}
+              className="w-full py-3.5 px-6 rounded-2xl font-black text-xs sm:text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-xl shadow-amber-500/20 transition duration-200 disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {isLoading ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>
+                    {isAr ? 'جاري تركيب الأثاث على صورتك...' : 'Applying AI Furniture to Your Photo...'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {isAr
+                      ? 'تطبيق الأثاث ومعاينة قبل/بعد 📸'
+                      : 'Apply AI Furniture & Compare Before/After 📸'}
+                  </span>
+                </>
+              )}
+            </button>
           )}
 
           {/* Phase 2: German CNC & Austrian Egger Specification Cards */}
@@ -826,9 +1139,11 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
               </span>
             </div>
             <div className="grid grid-cols-1 gap-2 text-[11px]">
-              <div className="flex items-center justify-between p-2 rounded-xl bg-[#0B1120]/90 border border-slate-800">
-                <span className="text-slate-400">{isAr ? 'ألواح الخشب:' : 'Wood Panels:'}</span>
-                <span className="font-bold text-white">Egger Halifax Oak / PerfectSense Matt</span>
+              <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#0B1120]/90 border border-slate-800">
+                <span className="text-slate-400 shrink-0">{isAr ? 'ألواح الخشب:' : 'Wood Panels:'}</span>
+                <span className="font-bold text-white text-end truncate">
+                  {activeMatchedItems[0]?.recommendedMaterial || 'Egger Halifax Oak / PerfectSense Matt'}
+                </span>
               </div>
               <div className="flex items-center justify-between p-2 rounded-xl bg-[#0B1120]/90 border border-slate-800">
                 <span className="text-slate-400">{isAr ? 'شريط الحواف:' : 'Edge-Banding:'}</span>
@@ -850,7 +1165,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
           </div>
         </div>
 
-        {/* Right Column: Live Lighting Simulator, Before/After Canvas, BOM & ZATCA */}
+        {/* Right Column: Live Lighting Simulator, Before/After Canvas, Refine Chat, BOM & ZATCA */}
         <div className="lg:col-span-7 flex flex-col justify-between bg-[#0F172A]/80 backdrop-blur-xl rounded-3xl border border-slate-700/70 p-5 md:p-6 space-y-5">
           {/* Phase 1: Live AI Moodboard & Lighting Simulator Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
@@ -896,26 +1211,53 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
               </button>
             </div>
 
-            {/* Live Moodboard Swatches */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] text-slate-400">
-                {isAr ? 'لوحة الألوان:' : 'Moodboard:'}
-              </span>
-              {lightingConfig.swatches.map((hex) => (
+            {/* Live Render Engine Indicator + Moodboard Swatches */}
+            <div className="flex flex-wrap items-center gap-2">
+              {activeRenderMode && (
                 <span
-                  key={hex}
-                  title={hex}
-                  className="w-4 h-4 rounded-full border border-white/25 shadow-sm"
-                  style={{ backgroundColor: hex }}
-                />
-              ))}
+                  className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                    activeRenderMode === 'PHOTOREALISTIC_AI'
+                      ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                      : 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                  }`}
+                >
+                  {activeRenderMode === 'PHOTOREALISTIC_AI'
+                    ? `✨ ${activeProviderUsed} Live Render`
+                    : '📐 Parametric Architectural Preview'}
+                </span>
+              )}
+              <div className="flex items-center gap-1">
+                {lightingConfig.swatches.map((hex) => (
+                  <span
+                    key={hex}
+                    title={hex}
+                    className="w-4 h-4 rounded-full border border-white/25 shadow-sm"
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
             </div>
           </div>
+
+          {/* Gateway diagnostic tip if fallback occurred despite key attempt */}
+          {activeFallbackReason && (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[11px] text-amber-200 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                {isAr
+                  ? `تم التبديل للمخطط الهندسي التفاعلي (${activeFallbackReason})`
+                  : `Using parametric blueprint fallback (${activeFallbackReason})`}
+              </span>
+            </div>
+          )}
 
           {/* Phase 3: Split-Screen Before / After Interactive Comparison (Photo In-Painting) */}
           {activeMode === 'INPAINT' && inpaintingResult && uploadedPhotoBase64 ? (
             <div className="space-y-4">
-              <div className="relative rounded-2xl overflow-hidden border border-slate-700 bg-slate-900 aspect-[16/10] select-none">
+              <div
+                dir="ltr"
+                className="relative rounded-2xl overflow-hidden border border-slate-700 bg-slate-900 aspect-[16/10] select-none"
+              >
                 {/* After Image (Full Base) */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -948,7 +1290,6 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                   </div>
                 </div>
 
-                {/* Labels */}
                 <span className="absolute top-3 left-3 bg-slate-950/85 text-slate-200 border border-slate-700 px-2.5 py-1 rounded-full text-[10px] font-bold">
                   {isAr ? 'قبل (الصورة الأصلية)' : 'BEFORE (Original)'}
                 </span>
@@ -957,7 +1298,6 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                 </span>
               </div>
 
-              {/* Draggable Range Slider */}
               <div className="flex items-center gap-3 bg-[#0B1120] px-4 py-2.5 rounded-xl border border-slate-800">
                 <span className="text-[11px] font-bold text-slate-400">
                   {isAr ? 'اسحب للمقارنة:' : 'Compare Slider:'}
@@ -991,6 +1331,19 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                 </div>
               </div>
 
+              {/* Applied Command Summary Pill */}
+              {(concept.appliedCommandSummaryEn || concept.appliedCommandSummaryAr) && (
+                <div className="flex items-center gap-2 text-[11px] px-3 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/25 text-sky-200">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>
+                    <strong className="text-sky-400">
+                      {isAr ? 'تم تطبيق الأمر:' : 'Applied Directives:'}
+                    </strong>{' '}
+                    {isAr ? concept.appliedCommandSummaryAr : concept.appliedCommandSummaryEn}
+                  </span>
+                </div>
+              )}
+
               {/* Title & Description */}
               <div className="flex justify-between items-start gap-4">
                 <div>
@@ -1010,34 +1363,9 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                   </span>
                 </div>
               </div>
-
-              {/* Matched Furniture Items */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {concept.matchedFurnitureItems.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-xl bg-[#0B1120]/90 border border-slate-800 text-xs flex justify-between items-center"
-                  >
-                    <div>
-                      <div className="font-bold text-white">
-                        {isAr ? item.nameAr : item.nameEn}
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                        {item.suggestedWidthMm} × {item.suggestedHeightMm} × {item.suggestedDepthMm} mm
-                      </div>
-                      <div className="text-[10px] text-sky-400 mt-0.5 font-medium">
-                        {item.recommendedMaterial}
-                      </div>
-                    </div>
-                    <span className="font-bold text-amber-400 shrink-0 ms-2 font-mono">
-                      {item.estimatedBasePriceSar.toLocaleString()} SAR
-                    </span>
-                  </div>
-                ))}
-              </div>
             </div>
           ) : (
-            <div className="min-h-[250px] flex flex-col items-center justify-center text-center p-6 border-2 border-dashed border-slate-800 rounded-2xl bg-[#0B1120]/50">
+            <div className="min-h-[240px] flex flex-col items-center justify-center text-center p-6 border-2 border-dashed border-slate-800 rounded-2xl bg-[#0B1120]/50">
               <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-sky-500/20 to-amber-500/20 border border-sky-500/30 flex items-center justify-center text-2xl mb-3">
                 ✨
               </div>
@@ -1046,9 +1374,113 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
               </h4>
               <p className="text-xs text-slate-400 max-w-md mt-1 leading-relaxed">
                 {isAr
-                  ? 'حدد أبعاد الغرفة أو اختر من الاقتراحات الذكية لتوليد التصميم وحساب كميات الخشب والأسعار فوراً.'
-                  : 'Set your room dimensions or click a style preset chip to generate your bespoke concept, BOM & ZATCA pricing.'}
+                  ? 'حدد أبعاد الغرفة أو اكتب طلبك (أو ارفع صورة غرفتك وحدد الجدار بالفرشاة) لتوليد التصميم فوراً.'
+                  : 'Enter your command, select room dimensions, or upload a room photo with Brush Masking to render instantly.'}
               </p>
+            </div>
+          )}
+
+          {/* DecAI-Style Iterative Command Refine Bar + Version History */}
+          {(concept || inpaintingResult) && (
+            <div className="p-3.5 rounded-2xl bg-[#0B1120]/95 border border-sky-500/25 space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] font-bold text-sky-300">
+                <span className="flex items-center gap-1.5">
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>
+                    {isAr ? 'عدّل هذا التصميم بأمر جديد (DecAI Refine)' : 'Refine Current Design via Command'}
+                  </span>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_REFINE_PILLS.map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => handleRefineApply(isAr ? pill.ar : pill.en)}
+                    className="text-[10px] px-2.5 py-1 rounded-full bg-[#0F172A] border border-slate-700 text-slate-300 hover:border-sky-400 hover:text-sky-200 transition disabled:opacity-50"
+                  >
+                    + {isAr ? pill.ar : pill.en}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={refineCommand}
+                  onChange={(e) => setRefineCommand(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleRefineApply();
+                    }
+                  }}
+                  placeholder={
+                    isAr
+                      ? 'اكتب تعديلاً فورياً (مثال: أضف جزيرة وسطية واجعلها 4 أمتار)...'
+                      : 'Type instant tweak (e.g. Add center island, make 4m)...'
+                  }
+                  className="flex-1 bg-[#0F172A] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={isLoading || !refineCommand.trim()}
+                  onClick={() => handleRefineApply()}
+                  className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs disabled:opacity-50 transition"
+                >
+                  {isAr ? 'تطبيق' : 'Apply'}
+                </button>
+              </div>
+
+              {versions.length > 1 && (
+                <div className="pt-2 border-t border-slate-800/80 flex items-center gap-2 overflow-x-auto">
+                  <span className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <History className="w-3 h-3" />
+                    <span>{isAr ? 'النسخ:' : 'History:'}</span>
+                  </span>
+                  {versions.map((ver) => (
+                    <button
+                      key={ver.id}
+                      type="button"
+                      onClick={() => handleSelectVersion(ver)}
+                      className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#0F172A] border border-slate-700 hover:border-amber-400 text-[10px] shrink-0"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={ver.imageUri} alt={ver.label} className="w-6 h-4 rounded object-cover" />
+                      <span className="font-mono font-bold text-slate-200">{ver.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Matched Furniture Items Grid (Shown in BOTH modes when items exist) */}
+          {activeMatchedItems.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {activeMatchedItems.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="p-3 rounded-xl bg-[#0B1120]/90 border border-slate-800 text-xs flex justify-between items-center"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-white truncate">
+                      {isAr ? item.nameAr : item.nameEn}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
+                      {item.suggestedWidthMm} × {item.suggestedHeightMm} × {item.suggestedDepthMm} mm
+                    </div>
+                    <div className="text-[10px] text-sky-400 mt-0.5 font-medium truncate">
+                      {item.recommendedMaterial}
+                    </div>
+                  </div>
+                  <span className="font-bold text-amber-400 shrink-0 ms-2 font-mono">
+                    {item.estimatedBasePriceSar.toLocaleString()} SAR
+                  </span>
+                </div>
+              ))}
             </div>
           )}
 
@@ -1149,16 +1581,16 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
             </div>
           </div>
 
-          {/* Phase 3: Direct 3D Parametric Configurator Handoff & Measurement Gate */}
+          {/* Phase 3: Connected 3D Parametric Configurator Handoff & Measurement Gate */}
           <div className="flex flex-col sm:flex-row gap-3 pt-1">
             <Link
-              href={`/${lang}/configurator`}
+              href={configuratorHref}
               className="flex-1 py-3.5 px-5 rounded-2xl font-black text-xs bg-gradient-to-r from-amber-400 via-amber-500 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950 shadow-lg shadow-amber-500/25 transition flex items-center justify-center gap-2"
             >
               <Box className="w-4 h-4" />
               <span>
                 {isAr
-                  ? 'فتح في المصمم ثلاثي الأبعاد (3D Configurator)'
+                  ? 'فتح بمقاساته في المصمم ثلاثي الأبعاد (3D)'
                   : 'Open in 3D Parametric Configurator'}
               </span>
               <ArrowUpRight className="w-4 h-4" />

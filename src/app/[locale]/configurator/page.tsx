@@ -79,19 +79,69 @@ export default function ConfiguratorPage() {
   const [addingToCart, setAddingToCart] = useState(false);
   const [cartNotice, setCartNotice] = useState<string | null>(null);
 
+  const [aiHandoffNotice, setAiHandoffNotice] = useState<string | null>(null);
+
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const paramW = Number(params.get('w'));
+    const paramH = Number(params.get('h'));
+    const paramD = Number(params.get('d'));
+    const paramDoors = Number(params.get('doors'));
+    const paramCat = params.get('cat')?.toLowerCase();
+    const fromAi = params.get('source') === 'ai-studio';
+
     Promise.all([
       fetch('/api/v1/configurator/templates').then((r) => r.json()).catch(() => null),
       fetch('/api/v1/configurator/materials').then((r) => r.json()).catch(() => null),
     ]).then(([tplRes, matRes]) => {
       if (tplRes?.data?.templates?.length) {
-        const first = tplRes.data.templates[0] as TemplateItem;
-        setTemplates(tplRes.data.templates);
-        setSelectedTemplate(first);
-        setWidthMm(first.defaultWidthMm);
-        setHeightMm(first.defaultHeightMm);
-        setDepthMm(first.defaultDepthMm);
+        const list = tplRes.data.templates as TemplateItem[];
+        setTemplates(list);
+        const matchedTpl =
+          (paramCat &&
+            list.find(
+              (tpl) =>
+                tpl.slug.toLowerCase().includes(paramCat) ||
+                tpl.nameEn.toLowerCase().includes(paramCat)
+            )) ||
+          list[0];
+        setSelectedTemplate(matchedTpl);
+        setWidthMm(
+          paramW >= matchedTpl.minWidthMm && paramW <= matchedTpl.maxWidthMm
+            ? paramW
+            : paramW >= 600
+              ? Math.min(matchedTpl.maxWidthMm, Math.max(matchedTpl.minWidthMm, paramW))
+              : matchedTpl.defaultWidthMm
+        );
+        setHeightMm(
+          paramH >= matchedTpl.minHeightMm && paramH <= matchedTpl.maxHeightMm
+            ? paramH
+            : paramH >= 700
+              ? Math.min(matchedTpl.maxHeightMm, Math.max(matchedTpl.minHeightMm, paramH))
+              : matchedTpl.defaultHeightMm
+        );
+        setDepthMm(
+          paramD >= matchedTpl.minDepthMm && paramD <= matchedTpl.maxDepthMm
+            ? paramD
+            : matchedTpl.defaultDepthMm
+        );
+      } else if (paramW >= 600 || paramH >= 700) {
+        if (paramW >= 600) setWidthMm(Math.min(6000, paramW));
+        if (paramH >= 700) setHeightMm(Math.min(3200, paramH));
+        if (paramD >= 300) setDepthMm(Math.min(1200, paramD));
       }
+
+      if (paramDoors >= 1 && paramDoors <= 10) {
+        setDoorsCount(paramDoors);
+      }
+      if (fromAi) {
+        setAiHandoffNotice(
+          locale === 'ar'
+            ? 'تم استيراد مقاسات AI Studio الهندسية تلقائياً ✨'
+            : 'Imported engineering dimensions from SATCO AI Studio ✨'
+        );
+      }
+
       if (matRes?.data?.materialSheets?.length) {
         const loaded = matRes.data.materialSheets as MaterialSwatchItem[];
         setSwatches(loaded);
@@ -99,7 +149,7 @@ export default function ConfiguratorPage() {
         setShutterSwatch(loaded[1] ?? loaded[0]);
       }
     });
-  }, []);
+  }, [locale]);
 
   const shelvesCount = computeAutoShelvesCount(heightMm);
 
@@ -180,6 +230,19 @@ export default function ConfiguratorPage() {
           </Link>
         </nav>
       </header>
+
+      {aiHandoffNotice && (
+        <div className="mb-5 flex items-center justify-between rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900">
+          <span>{aiHandoffNotice} ({widthMm} × {heightMm} × {depthMm} mm)</span>
+          <button
+            type="button"
+            onClick={() => setAiHandoffNotice(null)}
+            className="text-amber-700 hover:text-amber-950"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">

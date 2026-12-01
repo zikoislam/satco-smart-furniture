@@ -135,5 +135,30 @@ describe('AI Design Studio & Generative Vision Module (BR-AI-001 & BR-AI-002)', 
     expect(confirmRes.status).toBe(401);
     expect(confirmBody.success).toBe(false);
   });
+
+  it('parses bilingual commands and room dimensions dynamically into furniture specs and pricing', async () => {
+    const resA = await aiService.generateRoomConcept({
+      roomType: 'BEDROOM',
+      interiorStyle: 'CONTEMPORARY_LUXURY',
+      budgetTier: 'PREMIUM',
+      roomDimensions: { widthMm: 4200, lengthMm: 5000, heightMm: 3000 },
+      userPrompt: '3.6m bronze fluted glass wardrobe 6 doors with warm LED and center island',
+    });
+
+    expect(resA.matchedFurnitureItems[0].suggestedWidthMm).toBe(3600);
+    expect(resA.matchedFurnitureItems[0].recommendedMaterial).toContain('Bronze Fluted');
+    expect(resA.matchedFurnitureItems.some((item) => item.nameEn.toLowerCase().includes('island'))).toBe(true);
+    expect(resA.appliedCommandSummaryEn).toContain('3600mm span');
+
+    const resKitchen = await aiService.generateRoomConcept({
+      roomType: 'KITCHEN',
+      interiorStyle: 'SCANDINAVIAN',
+      budgetTier: 'LUXURY',
+      userPrompt: 'White matte modular kitchen with TV unit',
+    });
+
+    expect(resKitchen.matchedFurnitureItems[0].category).toBe('KITCHEN_PANTRY');
+    expect(resKitchen.titleEn).toContain('Scandinavian');
+  });
 });
 
