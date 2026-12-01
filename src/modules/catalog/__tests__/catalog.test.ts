@@ -24,6 +24,9 @@ jest.mock('@/lib/prisma', () => ({
     hardwareItem: {
       findMany: jest.fn(),
     },
+    branchStock: {
+      findMany: jest.fn(),
+    },
     pricingRule: {
       findFirst: jest.fn(),
     },
@@ -95,13 +98,60 @@ describe('Phase 3: Catalog, Materials, Parametric Pricing & Coupon Engine', () =
     (prisma.edgeBanding.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.hardwareItem.findMany as jest.Mock).mockResolvedValue([]);
 
-    const req = new NextRequest('http://localhost:3000/api/v1/configurator/materials');
+    // BR-BRN-001: availability is read from branch stock, not from inStockSheets.
+    (prisma.branchStock.findMany as jest.Mock).mockResolvedValue([
+      {
+        itemType: 'MATERIAL_SHEET',
+        materialSheetId: 'ms-1',
+        hardwareItemId: null,
+        edgeBandingId: null,
+        availableQty: 20,
+      },
+    ]);
+
+    const req = new NextRequest(
+      'http://localhost:3000/api/v1/configurator/materials?branchId=77777777-7777-4777-8777-777777777777'
+    );
     const res = await listMaterialsHandler(req, { params: Promise.resolve({}) });
     const body = await res.json();
 
     expect(res.status).toBe(200);
     expect(body.data.materialSheets[0].code).toBe('EGG-H1180-ST37');
     expect(body.data.materialSheets[0].inStock).toBe(true);
+    expect(body.data.materialSheets[0].availableQty).toBe(20);
+  });
+
+  it('reports nothing as in stock when no branch context is supplied (BR-BRN-001)', async () => {
+    (prisma.materialSheet.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'ms-1',
+        code: 'EGG-H1180-ST37',
+        brand: 'Egger',
+        finishCode: 'ST37',
+        nameAr: 'ايجر',
+        nameEn: 'Egger Halifax Oak',
+        thicknessMm: { toFixed: () => '18.00' },
+        lengthMm: { toFixed: () => '2440.00' },
+        widthMm: { toFixed: () => '1220.00' },
+        coreType: 'MFC',
+        sellingPricePerSqmSar: { toFixed: () => '125.0000' },
+        textureUrl: null,
+        roughness: 0.35,
+        inStockSheets: 20,
+      },
+    ]);
+    (prisma.edgeBanding.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.hardwareItem.findMany as jest.Mock).mockResolvedValue([]);
+
+    const req = new NextRequest('http://localhost:3000/api/v1/configurator/materials');
+    const res = await listMaterialsHandler(req, { params: Promise.resolve({}) });
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    // The legacy inStockSheets counter must never be trusted as availability.
+    expect(body.data.materialSheets[0].inStock).toBe(false);
+    expect(body.data.materialSheets[0].availableQty).toBe(0);
+    expect(prisma.branchStock.findMany).not.toHaveBeenCalled();
   });
 
   it('enforces BR-PRICE-003 (REQUIRES_MANUAL_QUOTE) when PricingRule is missing', async () => {

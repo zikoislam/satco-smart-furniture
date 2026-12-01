@@ -41,6 +41,7 @@ const mockTx = {
   company: { findFirst: jest.fn() },
   invoice: { create: jest.fn() },
   paymentTransaction: { findUnique: jest.fn(), update: jest.fn() },
+  paymentSettlement: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
 };
 
 jest.mock('@/lib/prisma', () => ({
@@ -431,8 +432,16 @@ describe('Phase 4: Cart, Orders, State Machine, Payments & Sample Box', () => {
         warrantyYears: 2,
       },
     });
-    mockTx.order.findUnique.mockResolvedValue({ id: ORDER_ID, status: 'PENDING_DEPOSIT' });
+    mockTx.order.findUnique.mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PENDING_DEPOSIT',
+      grandTotalSar: '3335.0000',
+    });
     mockTx.order.update.mockResolvedValue({ id: ORDER_ID, status: 'PAID_DEPOSIT' });
+    // BR-FIN-001: balance is derived from CLEARED settlements, not incremented directly.
+    mockTx.paymentSettlement.findFirst.mockResolvedValue(null);
+    mockTx.paymentSettlement.create.mockResolvedValue({ id: 'stl-1', status: 'CLEARED' });
+    mockTx.paymentSettlement.findMany.mockResolvedValue([{ amountSar: '1667.5000' }]);
 
     const whReq = new NextRequest('http://localhost:3000/api/v1/payments/webhook', {
       method: 'POST',

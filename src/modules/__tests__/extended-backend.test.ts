@@ -22,6 +22,7 @@ const mockTx = {
   quotationItem: { create: jest.fn() },
   enquiry: { update: jest.fn() },
   company: { findFirst: jest.fn() },
+  branch: { findFirst: jest.fn() },
   stockBalance: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
   stockMovement: { create: jest.fn() },
   materialReservation: { create: jest.fn() },
@@ -53,6 +54,7 @@ const JOB_ID = '33333333-3333-4333-8333-333333333333';
 const QUOTE_ID = '44444444-4444-4444-8444-444444444444';
 const CLAIM_ID = '55555555-5555-4555-8555-555555555555';
 const ADDRESS_ID = '66666666-6666-4666-8666-666666666666';
+const BRANCH_ID = '77777777-7777-4777-8777-777777777777';
 
 describe('Extended Enterprise Backend Modules', () => {
   beforeEach(() => {
@@ -190,6 +192,7 @@ describe('Extended Enterprise Backend Modules', () => {
     const customerJwt = signAccessToken({ sub: CUSTOMER_ID, role: 'CUSTOMER' }).accessToken;
 
     mockTx.company.findFirst.mockResolvedValue({ id: 'comp-1' });
+    mockTx.branch.findFirst.mockResolvedValue({ id: BRANCH_ID });
     mockTx.stockBalance.findUnique.mockResolvedValue({ id: 'sb-1', availableQty: 20, reservedQty: 0 });
     mockTx.stockBalance.update.mockResolvedValue({ id: 'sb-1', availableQty: 30, reservedQty: 0 });
     mockTx.stockMovement.create.mockResolvedValue({ id: 'sm-1' });

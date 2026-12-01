@@ -30,7 +30,7 @@ describe('AI Design Studio & Generative Vision Module (BR-AI-001 & BR-AI-002)', 
       }),
     });
 
-    const res = await generateHandler(req);
+    const res = await generateHandler(req, { params: Promise.resolve({}) } as any);
     const body = await res.json();
 
     expect(res.status).toBe(201);
@@ -60,7 +60,7 @@ describe('AI Design Studio & Generative Vision Module (BR-AI-001 & BR-AI-002)', 
       }),
     });
 
-    const res = await generateHandler(req);
+    const res = await generateHandler(req, { params: Promise.resolve({}) } as any);
     const body = await res.json();
 
     expect(res.status).toBe(400);
@@ -73,7 +73,7 @@ describe('AI Design Studio & Generative Vision Module (BR-AI-001 & BR-AI-002)', 
       roomType: 'MAJLIS',
       interiorStyle: 'NEOCLASSICAL_SAUDI',
       budgetTier: 'PREMIUM',
-    });
+    }, 'u1');
 
     // 2. Submit Measurement Confirmation with valid JWT
     const confirmReq = new NextRequest(
@@ -102,7 +102,7 @@ describe('AI Design Studio & Generative Vision Module (BR-AI-001 & BR-AI-002)', 
       }
     );
 
-    const confirmRes = await confirmMeasurementsHandler(confirmReq);
+    const confirmRes = await confirmMeasurementsHandler(confirmReq, { params: Promise.resolve({}) } as any);
     const confirmBody = await confirmRes.json();
 
     expect(confirmRes.status).toBe(200);
@@ -129,10 +129,11 @@ describe('AI Design Studio & Generative Vision Module (BR-AI-001 & BR-AI-002)', 
       }
     );
 
-    const confirmRes = await confirmMeasurementsHandler(confirmReq);
+    const confirmRes = await confirmMeasurementsHandler(confirmReq, { params: Promise.resolve({}) } as any);
     const confirmBody = await confirmRes.json();
 
     expect(confirmRes.status).toBe(401);
     expect(confirmBody.success).toBe(false);
   });
 });
+

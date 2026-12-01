@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { StockMovementType } from '@prisma/client';
+import { Prisma, StockMovementType } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { DomainRuleError, NotFoundError } from '@/lib/api/errors';
 
 export const RecordStockMovementSchema = z.object({
+  branchId: z.string().uuid().optional(),
   materialSheetId: z.string().uuid(),
   movementType: z.enum([
     'RECEIPT',
@@ -17,17 +18,55 @@ export const RecordStockMovementSchema = z.object({
 });
 
 export const ReserveMaterialSchema = z.object({
+  branchId: z.string().uuid().optional(),
   productionJobId: z.string().uuid(),
   materialSheetId: z.string().uuid(),
   quantity: z.number().int().positive(),
 });
 
+/**
+ * Every stock movement must be attributed to a branch (BR-BRN-001).
+ * When the caller does not name one, the company's first active branch is used
+ * so legacy callers keep working instead of silently writing branchless ledger rows.
+ */
+async function resolveBranchId(
+  tx: Prisma.TransactionClient,
+  explicitBranchId?: string
+): Promise<string> {
+  if (explicitBranchId) return explicitBranchId;
+
+  const fallback = await tx.branch.findFirst({
+    where: { isActive: true },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true },
+  });
+
+  if (!fallback) {
+    throw new DomainRuleError(
+      'BRANCH_CONTEXT_REQUIRED',
+      'A branch is required for stock movements; configure at least one active branch',
+      undefined,
+      422
+    );
+  }
+
+  return fallback.id;
+}
+
 export class InventoryService {
-  public static async listStockBalances() {
+  /**
+   * Stock is branch-owned (BR-BRN-001). Results are always scoped to one branch;
+   * a company-wide roll-up is only ever an internal aggregate, never an availability answer.
+   */
+  public static async listStockBalances(branchId?: string) {
     const balances = await prisma.stockBalance.findMany({
+      where: branchId ? { branchId } : undefined,
       include: {
         materialSheet: {
           select: { id: true, code: true, nameEn: true, nameAr: true },
+        },
+        branch: {
+          select: { id: true, code: true, nameEn: true, city: true },
         },
       },
       orderBy: { updatedAt: 'desc' },
@@ -47,10 +86,12 @@ export class InventoryService {
         throw new NotFoundError('Company not configured', 'COMPANY_NOT_FOUND');
       }
 
+      const branchId = await resolveBranchId(tx, input.branchId);
+
       const existing = await tx.stockBalance.findUnique({
         where: {
-          companyId_materialSheetId: {
-            companyId: company.id,
+          branchId_materialSheetId: {
+            branchId,
             materialSheetId: input.materialSheetId,
           },
         },
@@ -79,6 +120,7 @@ export class InventoryService {
         : await tx.stockBalance.create({
             data: {
               companyId: company.id,
+              branchId,
               materialSheetId: input.materialSheetId,
               availableQty: newAvailable,
               reservedQty: 0,
@@ -88,6 +130,7 @@ export class InventoryService {
       const movement = await tx.stockMovement.create({
         data: {
           companyId: company.id,
+          branchId,
           materialSheetId: input.materialSheetId,
           movementType: input.movementType as StockMovementType,
           quantityDelta: input.quantityDelta,
@@ -114,10 +157,12 @@ export class InventoryService {
         throw new NotFoundError('Company not configured', 'COMPANY_NOT_FOUND');
       }
 
+      const branchId = await resolveBranchId(tx, input.branchId);
+
       const balance = await tx.stockBalance.findUnique({
         where: {
-          companyId_materialSheetId: {
-            companyId: company.id,
+          branchId_materialSheetId: {
+            branchId,
             materialSheetId: input.materialSheetId,
           },
         },
@@ -156,6 +201,7 @@ export class InventoryService {
       await tx.stockMovement.create({
         data: {
           companyId: company.id,
+          branchId,
           materialSheetId: input.materialSheetId,
           movementType: 'ISSUE_TO_JOB',
           quantityDelta: -input.quantity,

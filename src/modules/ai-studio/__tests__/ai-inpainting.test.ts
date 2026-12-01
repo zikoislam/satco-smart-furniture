@@ -24,7 +24,7 @@ describe('AI Cloud Vision & In-Painting Integration Suite', () => {
       }),
     });
 
-    const res = await inpaintHandler(req);
+    const res = await inpaintHandler(req, { params: Promise.resolve({}) } as any);
     const body = await res.json();
 
     expect(res.status).toBe(201);
@@ -46,7 +46,7 @@ describe('AI Cloud Vision & In-Painting Integration Suite', () => {
       }),
     });
 
-    const res = await inpaintHandler(req);
+    const res = await inpaintHandler(req, { params: Promise.resolve({}) } as any);
     const body = await res.json();
 
     expect(res.status).toBe(400);

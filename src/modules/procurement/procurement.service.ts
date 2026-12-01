@@ -33,6 +33,7 @@ export type CreatePurchaseOrderInput = z.infer<typeof CreatePurchaseOrderSchema>
 
 export const ReceivePOLineSchema = z.object({
   poId: z.string().uuid(),
+  branchId: z.string().uuid().optional(),
   materialSheetId: z.string().uuid(),
   quantityReceived: z.number().int().positive(),
   warehouseBin: z.string().min(2).max(50).default('MAIN-A1'),
@@ -156,22 +157,45 @@ export class ProcurementService {
       try {
         const company = await prisma.company.findFirst();
         if (company) {
-          const balance = await prisma.stockBalance.findUnique({
-            where: {
-              companyId_materialSheetId: {
-                companyId: company.id,
-                materialSheetId: input.materialSheetId,
-              },
-            },
-          });
+          // BR-BRN-001: goods must land in a specific branch's balance.
+          const branchId =
+            input.branchId ??
+            (
+              await prisma.branch.findFirst({
+                where: { companyId: company.id, isActive: true },
+                orderBy: { createdAt: 'asc' },
+                select: { id: true },
+              })
+            )?.id;
 
-          if (balance) {
-            await prisma.stockBalance.update({
-              where: { id: balance.id },
-              data: {
-                availableQty: { increment: input.quantityReceived },
+          if (branchId) {
+            const balance = await prisma.stockBalance.findUnique({
+              where: {
+                branchId_materialSheetId: {
+                  branchId,
+                  materialSheetId: input.materialSheetId,
+                },
               },
             });
+
+            if (balance) {
+              await prisma.stockBalance.update({
+                where: { id: balance.id },
+                data: {
+                  availableQty: { increment: input.quantityReceived },
+                },
+              });
+            } else {
+              await prisma.stockBalance.create({
+                data: {
+                  companyId: company.id,
+                  branchId,
+                  materialSheetId: input.materialSheetId,
+                  availableQty: input.quantityReceived,
+                  reservedQty: 0,
+                },
+              });
+            }
           }
         }
       } catch {

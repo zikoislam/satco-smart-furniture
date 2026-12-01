@@ -9,6 +9,7 @@ import {
   NotFoundError,
 } from '@/lib/api/errors';
 import { MoyasarAdapter } from '@/modules/payments/moyasar.adapter';
+import { SettlementService } from '@/modules/payments/settlement.service';
 import { transitionOrderStatus } from '@/modules/orders/order-state-machine';
 
 export const InitializePaymentSchema = z.object({
@@ -38,6 +39,30 @@ export const WebhookPayloadSchema = z.object({
 });
 
 export class PaymentService {
+  /**
+   * Maps a gateway payment method onto the settlement instrument enum.
+   * The two enums differ on purpose: gateways expose card rails, settlements record
+   * how money actually arrived at the company.
+   */
+  private static gatewayMethodToSettlement(
+    method: PaymentMethod
+  ): 'MADA' | 'APPLE_PAY' | 'BANK_TRANSFER' | 'POS' | 'OTHER' {
+    switch (method) {
+      case 'MADA':
+        return 'MADA';
+      case 'APPLE_PAY':
+        return 'APPLE_PAY';
+      case 'BANK_TRANSFER':
+        return 'BANK_TRANSFER';
+      case 'VISA_MASTERCARD':
+      case 'TABBY':
+      case 'TAMARA':
+        return 'POS';
+      default:
+        return 'OTHER';
+    }
+  }
+
   /**
    * Initializes a Moyasar payment session for a specific order milestone.
    */
@@ -199,19 +224,46 @@ export class PaymentService {
         },
       });
 
-      // 3. Recompute Order paidAmountSar & dueAmountSar
       const txAmount = toDecimal(txRecord.amountSar.toString());
-      const newPaid = toDecimal(txRecord.order.paidAmountSar.toString()).plus(txAmount);
-      const grandTotal = toDecimal(txRecord.order.grandTotalSar.toString());
-      const newDue = Decimal.max(new Decimal(0), grandTotal.minus(newPaid));
 
-      await tx.order.update({
-        where: { id: txRecord.orderId },
-        data: {
-          paidAmountSar: newPaid.toFixed(4),
-          dueAmountSar: newDue.toFixed(4),
+      // 3. Record the capture as a CLEARED settlement, then derive the order balance
+      //    from settlements alone (BR-FIN-001). Writing paidAmountSar directly here
+      //    would create a second write path and double-count the same money.
+      const settlementMethod = this.gatewayMethodToSettlement(txRecord.paymentMethod);
+
+      const alreadySettled = await tx.paymentSettlement.findFirst({
+        where: {
+          orderId: txRecord.orderId,
+          method: settlementMethod,
+          bankReference: txRecord.gatewayReference,
         },
+        select: { id: true },
       });
+
+      if (!alreadySettled) {
+        const company = await tx.company.findFirst({ select: { id: true } });
+        if (!company) {
+          throw new NotFoundError('Company not configured', 'COMPANY_NOT_FOUND');
+        }
+
+        await tx.paymentSettlement.create({
+          data: {
+            companyId: company.id,
+            orderId: txRecord.orderId,
+            invoiceId: txRecord.invoiceId,
+            method: settlementMethod,
+            status: 'CLEARED',
+            amountSar: txAmount.toFixed(4),
+            currency: 'SAR',
+            bankReference: txRecord.gatewayReference,
+            receivedAt: paidAt,
+            clearedAt: paidAt,
+            recordedById: txRecord.order.customerId,
+          },
+        });
+      }
+
+      await SettlementService.recomputeOrderBalance(tx, txRecord.orderId);
 
       // 4. Enforce Business Rule state transitions
       if (

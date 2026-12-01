@@ -45,6 +45,7 @@ const mockTx = {
   company: { findFirst: jest.fn() },
   invoice: { create: jest.fn() },
   paymentTransaction: { findUnique: jest.fn(), update: jest.fn() },
+  paymentSettlement: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn() },
   bOMRevision: { create: jest.fn() },
   materialSheet: { findUnique: jest.fn() },
   edgeBanding: { findUnique: jest.fn() },
@@ -282,8 +283,16 @@ describe('Phase 8: Feeds, Reviews, Healthcheck & E2E Critical Path', () => {
       status: 'PENDING',
       order: { id: ORDER_ID, status: 'PENDING_DEPOSIT', paidAmountSar: '0.0000', grandTotalSar: '4600.0000', warrantyYears: 2 },
     });
-    mockTx.order.findUnique.mockResolvedValue({ id: ORDER_ID, status: 'PENDING_DEPOSIT' });
+    mockTx.order.findUnique.mockResolvedValue({
+      id: ORDER_ID,
+      status: 'PENDING_DEPOSIT',
+      grandTotalSar: '4600.0000',
+    });
     mockTx.order.update.mockResolvedValue({ id: ORDER_ID, status: 'PAID_DEPOSIT' });
+    // BR-FIN-001: the order balance is derived from CLEARED settlements.
+    mockTx.paymentSettlement.findFirst.mockResolvedValue(null);
+    mockTx.paymentSettlement.create.mockResolvedValue({ id: 'stl-1', status: 'CLEARED' });
+    mockTx.paymentSettlement.findMany.mockResolvedValue([{ amountSar: '2300.0000' }]);
 
     const whRes = await webhookHandler(
       new NextRequest('http://localhost:3000/api/v1/payments/webhook', {
@@ -312,7 +321,7 @@ describe('Phase 8: Feeds, Reviews, Healthcheck & E2E Critical Path', () => {
         method: 'POST',
         headers: { authorization: `Bearer ${adminJwt}` },
       }),
-      { params: Promise.resolve({ id: ORDER_ID }) }
+      { params: Promise.resolve({ orderId: ORDER_ID }) }
     );
     expect(bomRes.status).toBe(200);
 
@@ -350,7 +359,7 @@ describe('Phase 8: Feeds, Reviews, Healthcheck & E2E Critical Path', () => {
         method: 'POST',
         headers: { authorization: `Bearer ${adminJwt}` },
       }),
-      { params: Promise.resolve({ id: ORDER_ID }) }
+      { params: Promise.resolve({ id: ORDER_ID }) } as any
     );
     expect(invRes.status).toBe(201);
 

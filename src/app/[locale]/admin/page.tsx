@@ -2,250 +2,103 @@
 export const dynamic = 'force-dynamic';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useLocale } from 'next-intl';
-import { ShieldAlert, Tag, Factory, DollarSign, MessageSquare } from 'lucide-react';
+import { ShieldAlert, Tag, Factory, DollarSign, MessageSquare, Wrench } from 'lucide-react';
 
-type AdminTab = 'aging' | 'fraud' | 'coupons' | 'production' | 'reviews';
+type AdminTab = 'aging' | 'fraud' | 'coupons' | 'production' | 'reviews' | 'ops';
+const inputCls = 'w-full rounded-lg border border-stone-300 px-3 py-2 text-sm';
+const btnCls = 'rounded-lg bg-stone-900 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-stone-700 disabled:opacity-50';
 
 export default function AdminDashboardPage() {
   const locale = useLocale();
-  const [tab, setTab] = useState<AdminTab>('aging');
-  const [aging, setAging] = useState<{
-    totalOverdueSar: string;
-    buckets: Record<string, { count: number; totalDueSar: string }>;
-  } | null>(null);
-  const [blacklist, setBlacklist] = useState<Array<{ id: string; phone: string; reason: string }>>([]);
-  const [coupons, setCoupons] = useState<Array<{ id: string; code: string; discountValue: string }>>([]);
-  const [prodJobs, setProdJobs] = useState<Array<{ id: string; jobNumber: string; currentStage: string; status: string }>>([]);
-  const [reviews, setReviews] = useState<Array<{ id: string; rating: number; commentEn?: string; status: string }>>([]);
-
+  const [tab, setTab] = useState<AdminTab>('ops');
+  const [aging, setAging] = useState<any>(null);
+  const [blacklist, setBlacklist] = useState<any[]>([]);
+  const [coupons, setCoupons] = useState<any[]>([]);
+  const [prodJobs, setProdJobs] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<any[]>([]);
   const [phoneInput, setPhoneInput] = useState('');
   const [couponCode, setCouponCode] = useState('');
   const [couponValue, setCouponValue] = useState('10');
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [opsOut, setOpsOut] = useState('');
+
+  const [settlement, setSettlement] = useState({ orderId: '', amountSar: '1000', method: 'BANK_TRANSFER', chequeNumber: '', chequeDueDate: '' });
+  const [settlementAction, setSettlementAction] = useState({ settlementId: '', action: 'CLEAR', bankReference: '', bounceReason: '' });
+  const [reverse, setReverse] = useState({ settlementId: '', reason: '' });
+  const [transfer, setTransfer] = useState({ fromBranchId: '', toBranchId: '', itemType: 'MATERIAL_SHEET', materialSheetId: '', quantity: '1' });
+  const [transferId, setTransferId] = useState('');
+  const [fx, setFx] = useState({ baseCurrency: 'USD', quoteCurrency: 'SAR', rate: '3.75', effectiveFrom: new Date().toISOString() });
+  const [shipment, setShipment] = useState({ shipmentId: '', status: 'IN_TRANSIT' });
+  const [sample, setSample] = useState({ colourSwatchId: '', sampleBoxOrderId: '', approvalId: '', decision: 'APPROVE', rejectedReason: '' });
+  const [landed, setLanded] = useState({ shipmentId: '', allocationMethod: 'BY_VALUE', applyToMaterialCost: false });
+  const [tier, setTier] = useState({ channel: 'RETAIL', itemKey: '', quantity: '1' });
 
   function authHeaders(): Record<string, string> {
-    const token = localStorage.getItem('satco_access_token') ?? '';
+    const token = typeof window !== 'undefined' ? localStorage.getItem('satco_access_token') ?? '' : '';
     return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  }
+
+  async function api(path: string, method = 'GET', body?: unknown) {
+    setBusy(true);
+    try {
+      const res = await fetch(path, { method, headers: authHeaders(), body: body ? JSON.stringify(body) : undefined });
+      const json = await res.json().catch(() => ({}));
+      setOpsOut(JSON.stringify(json, null, 2));
+      setNotice(json.message ?? json.code ?? res.statusText);
+      return json;
+    } finally { setBusy(false); }
   }
 
   async function loadTab(activeTab: AdminTab) {
     const headers = authHeaders();
-    if (activeTab === 'aging') {
-      const res = await fetch('/api/v1/admin/due-manager/aging', { headers }).then((r) => r.json()).catch(() => null);
-      if (res?.data) setAging(res.data);
-    } else if (activeTab === 'fraud') {
-      const res = await fetch('/api/v1/admin/fraud/blacklist', { headers }).then((r) => r.json()).catch(() => null);
-      if (res?.data?.entries) setBlacklist(res.data.entries);
-    } else if (activeTab === 'coupons') {
-      const res = await fetch('/api/v1/admin/coupons', { headers }).then((r) => r.json()).catch(() => null);
-      if (res?.data?.coupons) setCoupons(res.data.coupons);
-    } else if (activeTab === 'production') {
-      const res = await fetch('/api/v1/production/jobs', { headers }).then((r) => r.json()).catch(() => null);
-      if (res?.data?.jobs) setProdJobs(res.data.jobs);
-    } else if (activeTab === 'reviews') {
-      const res = await fetch('/api/v1/reviews', { headers }).then((r) => r.json()).catch(() => null);
-      if (res?.data?.reviews) setReviews(res.data.reviews);
-    }
+    const get = (u: string) => fetch(u, { headers }).then(r => r.json()).catch(() => null);
+    if (activeTab === 'aging') { const r = await get('/api/v1/admin/due-manager/aging'); if (r?.data) setAging(r.data); }
+    if (activeTab === 'fraud') { const r = await get('/api/v1/admin/fraud/blacklist'); if (r?.data?.entries) setBlacklist(r.data.entries); }
+    if (activeTab === 'coupons') { const r = await get('/api/v1/admin/coupons'); if (r?.data?.coupons) setCoupons(r.data.coupons); }
+    if (activeTab === 'production') { const r = await get('/api/v1/production/jobs'); if (r?.data?.jobs) setProdJobs(r.data.jobs); }
+    if (activeTab === 'reviews') { const r = await get('/api/v1/reviews'); if (r?.data?.reviews) setReviews(r.data.reviews); }
   }
+  useEffect(() => { loadTab(tab); }, [tab]);
 
-  useEffect(() => {
-    loadTab(tab);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
+  async function handleBlacklistAdd(e: React.FormEvent) { e.preventDefault(); await api('/api/v1/admin/fraud/blacklist', 'POST', { phone: phoneInput, reason: 'MANUAL_ADMIN_BLOCK' }); setPhoneInput(''); loadTab('fraud'); }
+  async function handleCreateCoupon(e: React.FormEvent) { e.preventDefault(); const now = new Date(); const nextMonth = new Date(Date.now() + 30 * 86400000); await api('/api/v1/admin/coupons', 'POST', { code: couponCode, discountType: 'PERCENTAGE', discountValue: couponValue, validFrom: now.toISOString(), validUntil: nextMonth.toISOString() }); setCouponCode(''); loadTab('coupons'); }
 
-  async function handleBlacklistAdd(e: React.FormEvent) {
-    e.preventDefault();
-    const res = await fetch('/api/v1/admin/fraud/blacklist', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({ phone: phoneInput, reason: 'MANUAL_ADMIN_BLOCK' }),
-    });
-    const json = await res.json();
-    setNotice(json.message ?? 'Updated blacklist');
-    setPhoneInput('');
-    loadTab('fraud');
-  }
-
-  async function handleCreateCoupon(e: React.FormEvent) {
-    e.preventDefault();
-    const now = new Date();
-    const nextMonth = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-    const res = await fetch('/api/v1/admin/coupons', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({
-        code: couponCode,
-        discountType: 'PERCENTAGE',
-        discountValue: couponValue,
-        validFrom: now.toISOString(),
-        validUntil: nextMonth.toISOString(),
-      }),
-    });
-    const json = await res.json();
-    setNotice(json.message ?? 'Coupon created');
-    setCouponCode('');
-    loadTab('coupons');
-  }
+  const TabBtn = ({ id, icon: Icon, label }: any) => <button onClick={() => setTab(id)} className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold uppercase tracking-wider ${tab===id?'bg-stone-900 text-white':'border border-stone-200 text-stone-600'}`}><Icon className="h-4 w-4" />{label}</button>;
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-stone-200 pb-4">
-        <h1 className="text-2xl font-bold text-stone-900">SATCO Operations & Admin Console</h1>
-        <nav className="flex gap-4 text-sm font-medium">
-          <Link href={`/${locale}`} className="text-stone-600 hover:text-stone-900">Home</Link>
-          <Link href={`/${locale}/login`} className="text-stone-600 hover:text-stone-900">Sign In</Link>
-        </nav>
+    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-stone-200 pb-5">
+        <div><p className="text-[11px] font-bold uppercase tracking-[0.2em] text-stone-500">SATCO Admin Control Plane</p><h1 className="mt-1 text-3xl font-extrabold text-stone-900">Operations & Finance</h1></div>
+        <a href={`/${locale}`} className="rounded-lg border border-stone-200 px-3 py-2 text-xs font-bold">Storefront</a>
       </header>
-
+      {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
       <div className="mb-6 flex flex-wrap gap-2">
-        {[
-          { id: 'aging', label: 'Due Manager', icon: DollarSign },
-          { id: 'fraud', label: 'Fraud Shield', icon: ShieldAlert },
-          { id: 'coupons', label: 'Coupons', icon: Tag },
-          { id: 'production', label: 'Production & CNC', icon: Factory },
-          { id: 'reviews', label: 'Reviews', icon: MessageSquare },
-        ].map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id as AdminTab)}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                tab === item.id
-                  ? 'bg-stone-900 text-white'
-                  : 'border border-stone-200 bg-white text-stone-700 hover:bg-stone-100'
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {item.label}
-            </button>
-          );
-        })}
+        <TabBtn id="aging" icon={DollarSign} label="Aging" /><TabBtn id="fraud" icon={ShieldAlert} label="Fraud" /><TabBtn id="coupons" icon={Tag} label="Coupons" /><TabBtn id="production" icon={Factory} label="Production" /><TabBtn id="reviews" icon={MessageSquare} label="Reviews" /><TabBtn id="ops" icon={Wrench} label="Ops Wiring" />
       </div>
 
-      {notice && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
-          {notice}
-        </div>
-      )}
+      {tab === 'aging' && <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"><h2 className="mb-3 text-base font-bold">Overdue Aging</h2><p className="text-sm text-stone-600">Total overdue: {aging?.totalOverdueSar ?? '0.00'} SAR</p><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{Object.entries(aging?.buckets ?? {}).map(([k,v]: any) => <div key={k} className="rounded-xl bg-stone-50 p-4"><p className="text-xs uppercase text-stone-500">{k}</p><p className="text-lg font-bold">{v.totalDueSar} SAR</p><p className="text-xs text-stone-500">{v.count} items</p></div>)}</div></div>}
+      {tab === 'fraud' && <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"><h2 className="mb-3 text-base font-bold">Fraud Blacklist</h2><form onSubmit={handleBlacklistAdd} className="mb-4 flex gap-2"><input className={inputCls} value={phoneInput} onChange={e=>setPhoneInput(e.target.value)} placeholder="+9665..." /><button className={btnCls}>Block</button></form><div className="space-y-2">{blacklist.map((b:any) => <div key={b.id} className="rounded-lg border border-stone-100 p-3 text-sm"><b>{b.phone}</b> — {b.reason}</div>)}</div></div>}
+      {tab === 'coupons' && <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"><h2 className="mb-3 text-base font-bold">Coupons</h2><form onSubmit={handleCreateCoupon} className="mb-4 grid gap-2 sm:grid-cols-3"><input className={inputCls} value={couponCode} onChange={e=>setCouponCode(e.target.value)} placeholder="CODE" /><input className={inputCls} value={couponValue} onChange={e=>setCouponValue(e.target.value)} placeholder="10" /><button className={btnCls}>Create</button></form><div className="space-y-2 text-sm">{coupons.map((c:any) => <div key={c.id} className="flex justify-between rounded-lg border border-stone-100 p-3"><span>{c.code}</span><span>{c.discountValue}%</span></div>)}</div></div>}
+      {tab === 'production' && <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"><h2 className="mb-3 text-base font-bold">Production Jobs</h2><div className="space-y-2 text-sm">{prodJobs.map((j:any) => <div key={j.id} className="flex justify-between rounded-lg border border-stone-100 p-3"><span>{j.jobNumber}</span><span>{j.currentStage} · {j.status}</span></div>)}</div></div>}
+      {tab === 'reviews' && <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"><h2 className="mb-3 text-base font-bold">Reviews</h2><div className="space-y-2 text-sm">{reviews.map((r:any) => <div key={r.id} className="rounded-lg border border-stone-100 p-3"><b>{r.rating}/5</b> — {r.commentEn ?? 'Verified Buyer'}</div>)}</div></div>}
 
-      {tab === 'aging' && (
-        <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="text-base font-bold text-stone-900">Accounts Receivable Aging Report</h2>
-          {aging ? (
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {Object.entries(aging.buckets).map(([name, val]) => (
-                <div key={name} className="rounded-xl border border-stone-200 p-4">
-                  <p className="text-xs font-semibold text-stone-500">{name}</p>
-                  <p className="mt-1 text-xl font-bold text-stone-900">{val.totalDueSar} SAR</p>
-                  <p className="text-xs text-stone-500">{val.count} milestones</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-2 text-xs text-stone-500">Sign in as SUPER_ADMIN or FACTORY_MANAGER to view aging data.</p>
-          )}
-        </div>
-      )}
+      {tab === 'ops' && <div className="grid gap-6 lg:grid-cols-2">
+        <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"><h3 className="font-bold">Settlements (BR-FIN-001/002)</h3><input className={inputCls} placeholder="orderId" value={settlement.orderId} onChange={e=>setSettlement({...settlement,orderId:e.target.value})} /><input className={inputCls} placeholder="amountSar" value={settlement.amountSar} onChange={e=>setSettlement({...settlement,amountSar:e.target.value})} /><select className={inputCls} value={settlement.method} onChange={e=>setSettlement({...settlement,method:e.target.value})}>{['BANK_TRANSFER','CASH','CHEQUE','MADA','APPLE_PAY','POS','OTHER'].map(m=><option key={m}>{m}</option>)}</select>{settlement.method==='CHEQUE' && <><input className={inputCls} placeholder="chequeNumber" value={settlement.chequeNumber} onChange={e=>setSettlement({...settlement,chequeNumber:e.target.value})} /><input className={inputCls} placeholder="chequeDueDate ISO" value={settlement.chequeDueDate} onChange={e=>setSettlement({...settlement,chequeDueDate:e.target.value})} /></>}<button disabled={busy} className={btnCls} onClick={()=>api('/api/v1/admin/settlements','POST',{...settlement,amountSar:Number(settlement.amountSar), chequeNumber:settlement.chequeNumber||undefined, chequeDueDate:settlement.chequeDueDate||undefined})}>Record Settlement</button>
+        <div className="grid gap-2 sm:grid-cols-2"><input className={inputCls} placeholder="settlementId" value={settlementAction.settlementId} onChange={e=>setSettlementAction({...settlementAction,settlementId:e.target.value})} /><select className={inputCls} value={settlementAction.action} onChange={e=>setSettlementAction({...settlementAction,action:e.target.value})}><option>CLEAR</option><option>DEPOSIT</option><option>BOUNCE</option></select></div><input className={inputCls} placeholder="bankReference / bounceReason" value={settlementAction.bankReference} onChange={e=>setSettlementAction({...settlementAction,bankReference:e.target.value,bounceReason:e.target.value})} /><button disabled={busy} className={btnCls} onClick={()=>api('/api/v1/admin/settlements/status','PATCH',{settlementId:settlementAction.settlementId,action:settlementAction.action,bankReference:settlementAction.bankReference||undefined,bounceReason:settlementAction.bounceReason||undefined})}>Transition Settlement</button>
+        <div className="grid gap-2 sm:grid-cols-2"><input className={inputCls} placeholder="settlementId to reverse" value={reverse.settlementId} onChange={e=>setReverse({...reverse,settlementId:e.target.value})} /><input className={inputCls} placeholder="reason" value={reverse.reason} onChange={e=>setReverse({...reverse,reason:e.target.value})} /></div><button disabled={busy} className={btnCls} onClick={()=>api(`/api/v1/admin/settlements/${reverse.settlementId}/reverse`,'POST',{reason:reverse.reason})}>Reverse Settlement</button></section>
 
-      {tab === 'fraud' && (
-        <div className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-          <form onSubmit={handleBlacklistAdd} className="flex flex-wrap gap-2">
-            <input
-              type="tel"
-              required
-              placeholder="0555999888"
-              value={phoneInput}
-              onChange={(e) => setPhoneInput(e.target.value)}
-              className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
-            />
-            <button type="submit" className="rounded-lg bg-red-700 px-4 py-2 text-xs font-semibold text-white">
-              Block Phone
-            </button>
-          </form>
-          <div className="space-y-2 text-xs">
-            {blacklist.map((b) => (
-              <div key={b.id} className="flex justify-between rounded-lg border border-stone-100 p-2.5">
-                <span className="font-semibold">{b.phone}</span>
-                <span className="text-stone-500">{b.reason}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+        <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"><h3 className="font-bold">Stock Transfer (BR-BRN-002)</h3><input className={inputCls} placeholder="fromBranchId" value={transfer.fromBranchId} onChange={e=>setTransfer({...transfer,fromBranchId:e.target.value})} /><input className={inputCls} placeholder="toBranchId" value={transfer.toBranchId} onChange={e=>setTransfer({...transfer,toBranchId:e.target.value})} /><input className={inputCls} placeholder="materialSheetId" value={transfer.materialSheetId} onChange={e=>setTransfer({...transfer,materialSheetId:e.target.value})} /><input className={inputCls} placeholder="quantity" value={transfer.quantity} onChange={e=>setTransfer({...transfer,quantity:e.target.value})} /><button disabled={busy} className={btnCls} onClick={()=>api('/api/v1/inventory/transfers','POST',{...transfer,quantity:Number(transfer.quantity)})}>Create Transfer</button><input className={inputCls} placeholder="transferId" value={transferId} onChange={e=>setTransferId(e.target.value)} /><div className="flex flex-wrap gap-2">{['submit','approve','dispatch','receive','cancel'].map(a=><button key={a} disabled={busy} className={btnCls} onClick={()=>api(`/api/v1/inventory/transfers/${transferId}/${a}`,'POST',a==='receive'?{receivedQty:Number(transfer.quantity)}:a==='cancel'?{reason:'Admin cancel'}:undefined)}>{a}</button>)}</div></section>
 
-      {tab === 'coupons' && (
-        <div className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-          <form onSubmit={handleCreateCoupon} className="flex flex-wrap gap-2">
-            <input
-              type="text"
-              required
-              placeholder="RIYADH2026"
-              value={couponCode}
-              onChange={(e) => setCouponCode(e.target.value)}
-              className="rounded-lg border border-stone-300 px-3 py-2 text-sm"
-            />
-            <input
-              type="number"
-              required
-              min={1}
-              max={50}
-              value={couponValue}
-              onChange={(e) => setCouponValue(e.target.value)}
-              className="w-24 rounded-lg border border-stone-300 px-3 py-2 text-sm"
-            />
-            <button type="submit" className="rounded-lg bg-stone-900 px-4 py-2 text-xs font-semibold text-white">
-              Create Coupon (%)
-            </button>
-          </form>
-          <div className="space-y-2 text-xs">
-            {coupons.map((c) => (
-              <div key={c.id} className="flex justify-between rounded-lg border border-stone-100 p-2.5">
-                <span className="font-bold">{c.code}</span>
-                <span>{c.discountValue}%</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+        <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"><h3 className="font-bold">FX / Shipment (BR-PRC-007/008)</h3><div className="grid gap-2 sm:grid-cols-2"><input className={inputCls} value={fx.baseCurrency} onChange={e=>setFx({...fx,baseCurrency:e.target.value})} /><input className={inputCls} value={fx.quoteCurrency} onChange={e=>setFx({...fx,quoteCurrency:e.target.value})} /></div><div className="grid gap-2 sm:grid-cols-2"><input className={inputCls} value={fx.rate} onChange={e=>setFx({...fx,rate:e.target.value})} /><input className={inputCls} value={fx.effectiveFrom} onChange={e=>setFx({...fx,effectiveFrom:e.target.value})} /></div><button disabled={busy} className={btnCls} onClick={()=>api('/api/v1/procurement/fx-rates','POST',{...fx,rate:Number(fx.rate)})}>Upsert FX Rate</button><input className={inputCls} placeholder="shipmentId" value={shipment.shipmentId} onChange={e=>setShipment({...shipment,shipmentId:e.target.value})} /><select className={inputCls} value={shipment.status} onChange={e=>setShipment({...shipment,status:e.target.value})}>{['PLANNED','BOOKED','IN_TRANSIT','ARRIVED_AT_PORT','CUSTOMS_CLEARANCE','RECEIVED_IN_WAREHOUSE','CLOSED','CANCELLED'].map(s=><option key={s}>{s}</option>)}</select><button disabled={busy} className={btnCls} onClick={()=>api(`/api/v1/procurement/shipments/${shipment.shipmentId}/status`,'PATCH',{status:shipment.status})}>Update Shipment Status</button></section>
 
-      {tab === 'production' && (
-        <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="mb-3 text-base font-bold text-stone-900">Factory Production Jobs</h2>
-          <div className="space-y-2 text-xs">
-            {prodJobs.length === 0 ? (
-              <p className="text-stone-500">No production jobs loaded.</p>
-            ) : (
-              prodJobs.map((j) => (
-                <div key={j.id} className="flex justify-between rounded-lg border border-stone-100 p-3">
-                  <span className="font-bold">{j.jobNumber}</span>
-                  <span>{j.currentStage} · {j.status}</span>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
+        <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"><h3 className="font-bold">Sample / Landed Cost / Price Tier</h3><input className={inputCls} placeholder="colourSwatchId" value={sample.colourSwatchId} onChange={e=>setSample({...sample,colourSwatchId:e.target.value})} /><input className={inputCls} placeholder="sampleBoxOrderId" value={sample.sampleBoxOrderId} onChange={e=>setSample({...sample,sampleBoxOrderId:e.target.value})} /><button disabled={busy} className={btnCls} onClick={()=>api('/api/v1/sample-box/approval','POST',{colourSwatchId:sample.colourSwatchId,sampleBoxOrderId:sample.sampleBoxOrderId,expiresInDays:90})}>Request Sample Approval</button><div className="grid gap-2 sm:grid-cols-2"><input className={inputCls} placeholder="approvalId" value={sample.approvalId} onChange={e=>setSample({...sample,approvalId:e.target.value})} /><select className={inputCls} value={sample.decision} onChange={e=>setSample({...sample,decision:e.target.value})}><option>APPROVE</option><option>REJECT</option></select></div><input className={inputCls} placeholder="rejectedReason" value={sample.rejectedReason} onChange={e=>setSample({...sample,rejectedReason:e.target.value})} /><button disabled={busy} className={btnCls} onClick={()=>api('/api/v1/sample-box/approval','PATCH',{approvalId:sample.approvalId,decision:sample.decision,rejectedReason:sample.rejectedReason||undefined})}>Resolve Approval</button>
+        <hr/><input className={inputCls} placeholder="shipmentId for landed cost" value={landed.shipmentId} onChange={e=>setLanded({...landed,shipmentId:e.target.value})} /><select className={inputCls} value={landed.allocationMethod} onChange={e=>setLanded({...landed,allocationMethod:e.target.value})}>{['BY_VALUE','BY_WEIGHT','BY_CBM','EVEN_SPLIT'].map(m=><option key={m}>{m}</option>)}</select><label className="text-sm flex gap-2"><input type="checkbox" checked={landed.applyToMaterialCost} onChange={e=>setLanded({...landed,applyToMaterialCost:e.target.checked})} />Apply to material cost</label><button disabled={busy} className={btnCls} onClick={()=>api(`/api/v1/procurement/shipments/${landed.shipmentId}/allocate-landed-cost`,'POST',{allocationMethod:landed.allocationMethod,applyToMaterialCost:landed.applyToMaterialCost})}>Allocate Landed Cost</button>
+        <hr/><div className="grid gap-2 sm:grid-cols-3"><select className={inputCls} value={tier.channel} onChange={e=>setTier({...tier,channel:e.target.value})}>{['RETAIL','WHOLESALE','CONTRACTOR','PROJECT'].map(c=><option key={c}>{c}</option>)}</select><input className={inputCls} placeholder="itemKey" value={tier.itemKey} onChange={e=>setTier({...tier,itemKey:e.target.value})} /><input className={inputCls} placeholder="qty" value={tier.quantity} onChange={e=>setTier({...tier,quantity:e.target.value})} /></div><button disabled={busy} className={btnCls} onClick={()=>api('/api/v1/pricing/tiers/resolve','POST',{...tier,quantity:Number(tier.quantity)})}>Resolve Price Tier</button></section>
 
-      {tab === 'reviews' && (
-        <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-          <h2 className="mb-3 text-base font-bold text-stone-900">Approved Customer Reviews</h2>
-          <div className="space-y-2 text-xs">
-            {reviews.length === 0 ? (
-              <p className="text-stone-500">No approved reviews yet.</p>
-            ) : (
-              reviews.map((r) => (
-                <div key={r.id} className="rounded-lg border border-stone-100 p-3">
-                  <span className="font-bold">{r.rating} / 5</span> — {r.commentEn ?? 'Verified Buyer'}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
+        <section className="lg:col-span-2 rounded-2xl border border-stone-200 bg-stone-950 p-5 text-stone-100 shadow-sm"><h3 className="font-bold mb-2">Last API Response</h3><pre className="overflow-auto text-xs leading-relaxed">{opsOut || 'No call yet.'}</pre></section>
+      </div>}
     </main>
   );
 }

@@ -87,6 +87,7 @@ describe('Enterprise Completeness Test Suite (Procurement, Field HR, AR)', () =>
       widthMm: 2400,
       heightMm: 2600,
       depthMm: 600,
+      finishMaterial: 'EGG-H1180-ST37',
       deviceType: 'ANDROID_SCENE_VIEWER',
     });
 
