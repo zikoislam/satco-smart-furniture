@@ -478,9 +478,9 @@ export async function generateOrEditImageViaOpenAI(
 }
 
 /**
- * Cloudflare Workers AI free-tier image generation & img2img adapter.
- * Uses @cf/black-forest-labs/flux-1-schnell for text-to-image and
- * @cf/runwayml/stable-diffusion-v1-5-img2img when transforming an uploaded room photo.
+ * Cloudflare Workers AI free-tier image generation & FLUX.2 image-editing adapter.
+ * Uses @cf/black-forest-labs/flux-1-schnell (JSON) for text-to-image and
+ * @cf/black-forest-labs/flux-2-klein-4b / flux-2-dev (multipart/form-data) when editing a room photo.
  */
 export async function generateOrEditImageViaCloudflare(
   accountId: string,
@@ -490,31 +490,82 @@ export async function generateOrEditImageViaCloudflare(
     roomPhotoBase64?: string;
   }
 ): Promise<AIGeneratedImageResponse> {
+  const isImg2Img = Boolean(options.roomPhotoBase64);
+
+  if (isImg2Img && options.roomPhotoBase64) {
+    const editModels = [
+      process.env.CLOUDFLARE_INPAINT_MODEL?.trim() || '@cf/black-forest-labs/flux-2-klein-4b',
+      '@cf/black-forest-labs/flux-2-dev',
+    ];
+
+    const mimeMatch = options.roomPhotoBase64.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    const mime = mimeMatch?.[1] || 'image/jpeg';
+    const rawBase64 = mimeMatch?.[2] || options.roomPhotoBase64;
+    const imgBuffer = Buffer.from(rawBase64, 'base64');
+
+    let lastErr = '';
+    for (const model of editModels) {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 38000);
+        const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
+
+        const form = new FormData();
+        form.append('prompt', options.prompt);
+        form.append('width', '1024');
+        form.append('height', '768');
+        if (model.includes('flux-2-dev')) {
+          form.append('steps', '20');
+        }
+        form.append('input_image_0', new Blob([imgBuffer], { type: mime }), 'room.jpg');
+
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { Authorization: `Bearer ${apiToken}` },
+          body: form,
+        });
+        clearTimeout(timeout);
+
+        if (!response.ok) {
+          const errText = await response.text().catch(() => '');
+          lastErr = `Cloudflare Edit (${model}) HTTP ${response.status}: ${errText.slice(0, 140)}`;
+          continue;
+        }
+
+        const contentType = response.headers.get('content-type') || '';
+        if (contentType.startsWith('image/')) {
+          const buf = Buffer.from(await response.arrayBuffer());
+          return {
+            imageUri: `data:${contentType.split(';')[0]};base64,${buf.toString('base64')}`,
+            providerUsed: 'CLOUDFLARE',
+          };
+        }
+
+        const data = await response.json();
+        const b64 = data?.result?.image;
+        if (typeof b64 === 'string' && b64.length > 0) {
+          const uri = b64.startsWith('data:image/') ? b64 : `data:image/jpeg;base64,${b64}`;
+          return { imageUri: uri, providerUsed: 'CLOUDFLARE' };
+        }
+        lastErr = `Cloudflare Edit (${model}) returned no image payload`;
+      } catch (err: any) {
+        lastErr = err?.message || `Cloudflare Edit (${model}) error`;
+      }
+    }
+
+    return {
+      imageUri: null,
+      providerUsed: 'FALLBACK',
+      fallbackReason: lastErr || 'Cloudflare Photo In-Paint failed',
+    };
+  }
+
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 35000);
-
-    const isImg2Img = Boolean(options.roomPhotoBase64);
-    const model = isImg2Img
-      ? process.env.CLOUDFLARE_INPAINT_MODEL?.trim() ||
-        '@cf/runwayml/stable-diffusion-v1-5-img2img'
-      : process.env.CLOUDFLARE_IMAGE_MODEL?.trim() || '@cf/black-forest-labs/flux-1-schnell';
-
+    const model = process.env.CLOUDFLARE_IMAGE_MODEL?.trim() || '@cf/black-forest-labs/flux-1-schnell';
     const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
-
-    const bodyPayload: Record<string, any> = isImg2Img
-      ? {
-          prompt: options.prompt,
-          negative_prompt: 'blurry, low quality, distorted perspective, cartoon',
-          image_b64: (options.roomPhotoBase64 || '').replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ''),
-          strength: 0.65,
-          num_steps: 20,
-          guidance: 7.5,
-        }
-      : {
-          prompt: options.prompt,
-          steps: 6,
-        };
 
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -523,7 +574,10 @@ export async function generateOrEditImageViaCloudflare(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiToken}`,
       },
-      body: JSON.stringify(bodyPayload),
+      body: JSON.stringify({
+        prompt: options.prompt,
+        steps: 6,
+      }),
     });
 
     clearTimeout(timeout);
