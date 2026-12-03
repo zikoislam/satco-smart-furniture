@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useLocale } from 'next-intl';
 import Link from 'next/link';
 import {
@@ -25,6 +26,7 @@ import {
   Wand2,
   History,
   CheckCircle2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   RoomType,
@@ -32,6 +34,27 @@ import {
   GeneratedConceptResult,
   MatchedCatalogItem,
 } from '@/modules/ai-studio/ai-studio.types';
+
+const Room3DViewer = dynamic(
+  () => import('@/components/3d/Room3DViewer').then((m) => m.Room3DViewer),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[430px] md:h-[490px] w-full rounded-2xl border border-sky-500/30 bg-[#0B1120] flex flex-col items-center justify-center text-xs text-sky-300 gap-2">
+        <RefreshCw className="w-5 h-5 animate-spin text-sky-400" />
+        <span>Loading 3D Interactive Room Studio...</span>
+      </div>
+    ),
+  }
+);
+
+const EGGER_3D_SWATCHES = [
+  { id: 'halifax', labelEn: 'Halifax Oak', labelAr: 'بلوط هاليفاكس', carcass: '#b68b5a', shutter: '#c2a382' },
+  { id: 'bronze', labelEn: 'Bronze Fluted', labelAr: 'برونز مضلع', carcass: '#7c532e', shutter: '#8c6239' },
+  { id: 'black', labelEn: 'Matte Black U999', labelAr: 'أسود مطفي', carcass: '#1f242b', shutter: '#272c35' },
+  { id: 'white', labelEn: 'Alpine White', labelAr: 'أبيض ألبين', carcass: '#d6d1c9', shutter: '#f3f1ed' },
+  { id: 'walnut', labelEn: 'Dark Walnut', labelAr: 'جوز داكن', carcass: '#5c4033', shutter: '#6e4e3d' },
+];
 
 interface AIStudioStudioProps {
   onConceptConfirmed?: (
@@ -138,6 +161,21 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
   const [roomLengthM, setRoomLengthM] = useState<number>(5.0);
   const [ceilingHeightM, setCeilingHeightM] = useState<number>(3.0);
   const [lightingMode, setLightingMode] = useState<LightingMode>('DAYLIGHT_4000K');
+  const [previewView, setPreviewView] = useState<'PHOTO' | '3D'>('3D');
+
+  // Interactive 3D Room & Live Editor States (Synced with AI Commands & Room Dimensions)
+  const [cabWidthMm, setCabWidthMm] = useState<number>(3200);
+  const [cabHeightMm, setCabHeightMm] = useState<number>(2750);
+  const [cabDepthMm, setCabDepthMm] = useState<number>(600);
+  const [doorsCount, setDoorsCount] = useState<number>(5);
+  const [drawersCount, setDrawersCount] = useState<number>(2);
+  const [openDoors, setOpenDoors] = useState<boolean>(true);
+  const [showDoors, setShowDoors] = useState<boolean>(true);
+  const [carcassColor, setCarcassColor] = useState<string>('#b68b5a');
+  const [shutterColor, setShutterColor] = useState<string>('#c2a382');
+  const [hasIsland, setHasIsland] = useState<boolean>(false);
+  const [hasTvUnit, setHasTvUnit] = useState<boolean>(false);
+  const [hasManual3DEdit, setHasManual3DEdit] = useState<boolean>(false);
 
   const [isLoading, setIsLoading] = useState(false);
   const [concept, setConcept] = useState<GeneratedConceptResult | null>(null);
@@ -218,6 +256,46 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     };
   }, [roomWidthM, roomLengthM, ceilingHeightM, roomType]);
 
+  // Auto-sync 3D cabinetry dimensions with Room Auto-Calculator when user hasn't manually overridden 3D sliders
+  useEffect(() => {
+    if (hasManual3DEdit || concept) return;
+    setCabWidthMm(autoLayout.recommendedRunMm);
+    setCabHeightMm(autoLayout.recommendedHeightMm);
+    setDoorsCount(autoLayout.bayCount);
+    setHasTvUnit(roomType === 'LIVING_ROOM' || roomType === 'MAJLIS');
+  }, [autoLayout, roomType, hasManual3DEdit, concept]);
+
+  const sync3DFromMatchedItems = (items: MatchedCatalogItem[], promptText?: string) => {
+    setHasManual3DEdit(false);
+    const primary = items[0];
+    if (primary) {
+      setCabWidthMm(primary.suggestedWidthMm);
+      setCabHeightMm(primary.suggestedHeightMm);
+      setCabDepthMm(primary.suggestedDepthMm);
+      const doorsFromTitle = primary.nameEn.match(/\((\d+)-Bay/i)?.[1];
+      setDoorsCount(
+        doorsFromTitle
+          ? Math.min(8, Math.max(2, Number(doorsFromTitle)))
+          : Math.min(8, Math.max(2, Math.floor(primary.suggestedWidthMm / 600)))
+      );
+      if (primary.finishColorHex) {
+        setCarcassColor(primary.finishColorHex);
+        setShutterColor(primary.finishColorHex);
+      }
+    }
+    const lowerPrompt = (promptText || '').toLowerCase();
+    setHasIsland(
+      items.some((i) => i.nameEn.toLowerCase().includes('island')) ||
+        lowerPrompt.includes('island') ||
+        (promptText || '').includes('جزيرة')
+    );
+    setHasTvUnit(
+      items.some((i) => i.category === 'TV_UNIT') ||
+        roomType === 'LIVING_ROOM' ||
+        roomType === 'MAJLIS'
+    );
+  };
+
   // Active matched items (works in BOTH Generate & Photo In-Paint mode!)
   const activeMatchedItems: MatchedCatalogItem[] = useMemo(() => {
     if (activeMode === 'INPAINT' && inpaintingResult?.matchedFurniturePieces?.length) {
@@ -226,9 +304,9 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     return concept?.matchedFurnitureItems || [];
   }, [activeMode, inpaintingResult, concept]);
 
-  // Automated Estimated BOM summary (from matched items or autoLayout fallback)
+  // Automated Estimated BOM summary (updates live from manual 3D edits OR AI matched items)
   const estimatedBom = useMemo(() => {
-    if (activeMatchedItems.length > 0) {
+    if (!hasManual3DEdit && activeMatchedItems.length > 0) {
       let totalBoardAreaSqm = 0;
       let totalEdgeMeters = 0;
       let totalHinges = 0;
@@ -254,23 +332,26 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       };
     }
 
-    const w = autoLayout.recommendedRunM;
-    const h = autoLayout.recommendedHeightMm / 1000;
-    const boardArea = +(w * h * 2.8).toFixed(1);
+    const w = cabWidthMm / 1000;
+    const h = cabHeightMm / 1000;
+    const d = cabDepthMm / 1000;
+    const islandBonus = hasIsland ? 6.4 : 0;
+    const boardArea = +(2 * (w * h) + 2 * (h * d) + 4 * (w * d) + islandBonus).toFixed(1);
     return {
       boardAreaSqm: boardArea,
       eggerSheets: Math.max(2, Math.ceil(boardArea / 5.2)),
-      rehauEdgeMeters: Math.round((w + h) * 8),
-      blumHinges: autoLayout.bayCount * 4,
+      rehauEdgeMeters: Math.round(2 * (w + h) * 3 + (hasIsland ? 14 : 0)),
+      blumHinges: doorsCount * 4 + (hasIsland ? 4 : 0),
     };
-  }, [activeMatchedItems, autoLayout]);
+  }, [hasManual3DEdit, activeMatchedItems, cabWidthMm, cabHeightMm, cabDepthMm, doorsCount, hasIsland]);
 
   // ZATCA 15% VAT & 3-Stage Milestone Payment Breakdown
   const financialBreakdown = useMemo(() => {
+    const tierFactor = budgetTier === 'LUXURY' ? 1.45 : budgetTier === 'ECONOMY' ? 0.8 : 1.0;
     const subtotal =
-      activeMatchedItems.length > 0
+      !hasManual3DEdit && activeMatchedItems.length > 0
         ? activeMatchedItems.reduce((sum, item) => sum + item.estimatedBasePriceSar, 0)
-        : Math.round(autoLayout.recommendedRunM * 2450);
+        : Math.round(((cabWidthMm / 1000) * (cabHeightMm / 1000) * 860 + (hasIsland ? 3450 : 0)) * tierFactor);
 
     const vat15 = +(subtotal * 0.15).toFixed(2);
     const grandTotal = +(subtotal + vat15).toFixed(2);
@@ -286,15 +367,15 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       stage2PreDispatch40,
       stage3Handover30,
     };
-  }, [activeMatchedItems, autoLayout.recommendedRunM]);
+  }, [hasManual3DEdit, activeMatchedItems, cabWidthMm, cabHeightMm, hasIsland, budgetTier]);
 
-  // Dynamic 3D Configurator handoff URL carrying exact AI-calculated parameters
+  // Dynamic 3D Configurator handoff URL carrying exact edited/AI dimensions
   const configuratorHref = useMemo(() => {
-    const primary = activeMatchedItems[0];
-    const w = primary?.suggestedWidthMm || autoLayout.recommendedRunMm;
-    const h = primary?.suggestedHeightMm || autoLayout.recommendedHeightMm;
-    const d = primary?.suggestedDepthMm || 600;
-    const doors = Math.max(2, Math.min(8, Math.floor(w / 600)));
+    const primary = !hasManual3DEdit ? activeMatchedItems[0] : undefined;
+    const w = primary?.suggestedWidthMm || cabWidthMm;
+    const h = primary?.suggestedHeightMm || cabHeightMm;
+    const d = primary?.suggestedDepthMm || cabDepthMm;
+    const doors = hasManual3DEdit ? doorsCount : Math.max(2, Math.min(8, Math.floor(w / 600)));
     const params = new URLSearchParams({
       w: String(w),
       h: String(h),
@@ -304,7 +385,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       source: 'ai-studio',
     });
     return `/${lang}/configurator?${params.toString()}`;
-  }, [activeMatchedItems, autoLayout, roomType, lang]);
+  }, [hasManual3DEdit, activeMatchedItems, cabWidthMm, cabHeightMm, cabDepthMm, doorsCount, roomType, lang]);
 
   // Lighting simulator CSS overlay & filter
   const lightingConfig = useMemo(() => {
@@ -416,6 +497,10 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       if (res.ok && data.success) {
         const resultData: GeneratedConceptResult = data.data;
         setConcept(resultData);
+        sync3DFromMatchedItems(resultData.matchedFurnitureItems, activePrompt);
+        if (resultData.renderMode === 'PHOTOREALISTIC_AI') {
+          setPreviewView('PHOTO');
+        }
         setWallWidth(autoLayout.widthMm);
         setWallLength(autoLayout.lengthMm);
         setCeilingHeight(autoLayout.heightMm);
@@ -484,6 +569,10 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       const data = await res.json();
       if (res.ok && data.success) {
         setInpaintingResult(data.data);
+        if (data.data.matchedFurniturePieces?.length) {
+          sync3DFromMatchedItems(data.data.matchedFurniturePieces, activePrompt);
+        }
+        setPreviewView('PHOTO');
         setMaskModeEnabled(false);
         setVersions((prev) => [
           {
@@ -540,8 +629,13 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     setPrompt(ver.promptUsed);
     if (ver.mode === 'INPAINT' && ver.inpaintData) {
       setInpaintingResult(ver.inpaintData);
+      if (ver.inpaintData.matchedFurniturePieces?.length) {
+        sync3DFromMatchedItems(ver.inpaintData.matchedFurniturePieces, ver.promptUsed);
+      }
+      setPreviewView('PHOTO');
     } else if (ver.concept) {
       setConcept(ver.concept);
+      sync3DFromMatchedItems(ver.concept.matchedFurnitureItems, ver.promptUsed);
     }
   };
 
@@ -1167,48 +1261,77 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
 
         {/* Right Column: Live Lighting Simulator, Before/After Canvas, Refine Chat, BOM & ZATCA */}
         <div className="lg:col-span-7 flex flex-col justify-between bg-[#0F172A]/80 backdrop-blur-xl rounded-3xl border border-slate-700/70 p-5 md:p-6 space-y-5">
-          {/* Phase 1: Live AI Moodboard & Lighting Simulator Bar */}
+          {/* Phase 1 & 3D: View Mode Bar (3D Interactive Room vs AI Photo) + Lighting Simulator */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-400 me-1">
-                {isAr ? 'محاكي الإضاءة:' : 'Lighting:'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setLightingMode('DAYLIGHT_4000K')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                  lightingMode === 'DAYLIGHT_4000K'
-                    ? 'bg-sky-500/20 border-sky-400 text-sky-300'
-                    : 'bg-[#0B1120] border-slate-800 text-slate-400 hover:text-white'
-                }`}
-              >
-                <Sun className="w-3 h-3" />
-                <span>4000K</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setLightingMode('WARM_2700K')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                  lightingMode === 'WARM_2700K'
-                    ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                    : 'bg-[#0B1120] border-slate-800 text-slate-400 hover:text-white'
-                }`}
-              >
-                <Moon className="w-3 h-3" />
-                <span>2700K</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setLightingMode('BRONZE_ACCENT')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                  lightingMode === 'BRONZE_ACCENT'
-                    ? 'bg-orange-500/20 border-orange-400 text-orange-300'
-                    : 'bg-[#0B1120] border-slate-800 text-slate-400 hover:text-white'
-                }`}
-              >
-                <Flame className="w-3 h-3" />
-                <span>{isAr ? 'برونز' : 'Bronze'}</span>
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center bg-[#0B1120] p-1 rounded-xl border border-slate-700/80">
+                <button
+                  type="button"
+                  onClick={() => setPreviewView('3D')}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black transition ${
+                    previewView === '3D'
+                      ? 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Box className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'غرفة 3D تفاعلية' : '3D Interactive Room'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewView('PHOTO')}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black transition ${
+                    previewView === 'PHOTO'
+                      ? 'bg-amber-500 text-slate-950 shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'صورة AI واقعية' : 'AI Photo Render'}</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] font-bold text-slate-400 me-0.5 hidden sm:inline">
+                  {isAr ? 'الإضاءة:' : 'Light:'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLightingMode('DAYLIGHT_4000K')}
+                  className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                    lightingMode === 'DAYLIGHT_4000K'
+                      ? 'bg-sky-500/20 border-sky-400 text-sky-300'
+                      : 'bg-[#0B1120] border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Sun className="w-3 h-3" />
+                  <span>4000K</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightingMode('WARM_2700K')}
+                  className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                    lightingMode === 'WARM_2700K'
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                      : 'bg-[#0B1120] border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Moon className="w-3 h-3" />
+                  <span>2700K</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLightingMode('BRONZE_ACCENT')}
+                  className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                    lightingMode === 'BRONZE_ACCENT'
+                      ? 'bg-orange-500/20 border-orange-400 text-orange-300'
+                      : 'bg-[#0B1120] border-slate-800 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Flame className="w-3 h-3" />
+                  <span>{isAr ? 'برونز' : 'Bronze'}</span>
+                </button>
+              </div>
             </div>
 
             {/* Live Render Engine Indicator + Moodboard Swatches */}
@@ -1255,8 +1378,208 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
             </div>
           )}
 
-          {/* Phase 3: Split-Screen Before / After Interactive Comparison (Photo In-Painting) */}
-          {activeMode === 'INPAINT' && inpaintingResult && uploadedPhotoBase64 ? (
+          {/* 3D Interactive Room Studio + Live Parametric 3D Editor */}
+          {previewView === '3D' ? (
+            <div className="space-y-3.5">
+              <Room3DViewer
+                roomWidthM={roomWidthM}
+                roomLengthM={roomLengthM}
+                ceilingHeightM={ceilingHeightM}
+                roomType={roomType}
+                cabinetWidthMm={cabWidthMm}
+                cabinetHeightMm={cabHeightMm}
+                cabinetDepthMm={cabDepthMm}
+                doorsCount={doorsCount}
+                drawersCount={drawersCount}
+                carcassColor={carcassColor}
+                shutterColor={shutterColor}
+                openDoors={openDoors}
+                showDoors={showDoors}
+                hasIsland={hasIsland}
+                hasTvUnit={hasTvUnit}
+                lightingMode={lightingMode}
+                isAr={isAr}
+                onToggleDoorOpen={() => setOpenDoors((v) => !v)}
+                onToggleShowDoors={() => setShowDoors((v) => !v)}
+              />
+
+              {/* Live 3D Editor Panel */}
+              <div className="p-3.5 rounded-2xl bg-[#0B1120]/95 border border-sky-500/25 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-black text-sky-400 flex items-center gap-1.5">
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>
+                      {isAr
+                        ? 'محرر الغرفة والأثاث 3D المباشر (تعديل فوري)'
+                        : 'Live 3D Parametric Room & Cabinetry Editor'}
+                    </span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHasManual3DEdit(true);
+                        setHasIsland((v) => !v);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
+                        hasIsland
+                          ? 'bg-amber-500 text-slate-950 border-amber-300'
+                          : 'bg-[#0F172A] text-slate-300 border-slate-700 hover:border-amber-400'
+                      }`}
+                    >
+                      {hasIsland ? '✓ ' : '+ '}
+                      {isAr ? 'جزيرة وسطية' : 'Center Island'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHasManual3DEdit(true);
+                        setHasTvUnit((v) => !v);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
+                        hasTvUnit
+                          ? 'bg-sky-500 text-slate-950 border-sky-300'
+                          : 'bg-[#0F172A] text-slate-300 border-slate-700 hover:border-sky-400'
+                      }`}
+                    >
+                      {hasTvUnit ? '✓ ' : '+ '}
+                      {isAr ? 'وحدة تلفزيون' : 'TV Wall Unit'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Dimension & Door Sliders */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[10px]">
+                  <div className="bg-[#0F172A] p-2 rounded-xl border border-slate-800">
+                    <div className="flex justify-between text-slate-400 mb-1">
+                      <span>{isAr ? 'العرض' : 'Width'}</span>
+                      <strong className="font-mono text-white">{cabWidthMm}mm</strong>
+                    </div>
+                    <input
+                      type="range"
+                      min={1200}
+                      max={Math.max(2400, Math.round((roomWidthM - 0.2) * 1000))}
+                      step={100}
+                      value={cabWidthMm}
+                      onChange={(e) => {
+                        setHasManual3DEdit(true);
+                        setCabWidthMm(Number(e.target.value));
+                      }}
+                      className="w-full accent-sky-400"
+                    />
+                  </div>
+
+                  <div className="bg-[#0F172A] p-2 rounded-xl border border-slate-800">
+                    <div className="flex justify-between text-slate-400 mb-1">
+                      <span>{isAr ? 'الارتفاع' : 'Height'}</span>
+                      <strong className="font-mono text-white">{cabHeightMm}mm</strong>
+                    </div>
+                    <input
+                      type="range"
+                      min={1800}
+                      max={Math.min(3200, Math.round((ceilingHeightM - 0.05) * 1000))}
+                      step={50}
+                      value={cabHeightMm}
+                      onChange={(e) => {
+                        setHasManual3DEdit(true);
+                        setCabHeightMm(Number(e.target.value));
+                      }}
+                      className="w-full accent-sky-400"
+                    />
+                  </div>
+
+                  <div className="bg-[#0F172A] p-2 rounded-xl border border-slate-800">
+                    <div className="flex justify-between text-slate-400 mb-1">
+                      <span>{isAr ? 'العمق' : 'Depth'}</span>
+                      <strong className="font-mono text-white">{cabDepthMm}mm</strong>
+                    </div>
+                    <input
+                      type="range"
+                      min={450}
+                      max={800}
+                      step={50}
+                      value={cabDepthMm}
+                      onChange={(e) => {
+                        setHasManual3DEdit(true);
+                        setCabDepthMm(Number(e.target.value));
+                      }}
+                      className="w-full accent-sky-400"
+                    />
+                  </div>
+
+                  <div className="bg-[#0F172A] p-2 rounded-xl border border-slate-800">
+                    <div className="flex justify-between text-slate-400 mb-1">
+                      <span>{isAr ? 'الأبواب' : 'Doors'}</span>
+                      <strong className="font-mono text-amber-300">{doorsCount}</strong>
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={8}
+                      step={1}
+                      value={doorsCount}
+                      onChange={(e) => {
+                        setHasManual3DEdit(true);
+                        setDoorsCount(Number(e.target.value));
+                      }}
+                      className="w-full accent-amber-400"
+                    />
+                  </div>
+
+                  <div className="bg-[#0F172A] p-2 rounded-xl border border-slate-800">
+                    <div className="flex justify-between text-slate-400 mb-1">
+                      <span>{isAr ? 'الأدراج' : 'Drawers'}</span>
+                      <strong className="font-mono text-amber-300">{drawersCount}</strong>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={6}
+                      step={1}
+                      value={drawersCount}
+                      onChange={(e) => {
+                        setHasManual3DEdit(true);
+                        setDrawersCount(Number(e.target.value));
+                      }}
+                      className="w-full accent-amber-400"
+                    />
+                  </div>
+                </div>
+
+                {/* Live 3D Egger Finish Swatches */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold text-slate-400 me-1">
+                    {isAr ? 'خامة الخشب 3D:' : '3D Egger Finish:'}
+                  </span>
+                  {EGGER_3D_SWATCHES.map((sw) => {
+                    const selected = carcassColor.toLowerCase() === sw.carcass.toLowerCase();
+                    return (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        onClick={() => {
+                          setHasManual3DEdit(true);
+                          setCarcassColor(sw.carcass);
+                          setShutterColor(sw.shutter);
+                        }}
+                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
+                          selected
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                            : 'bg-[#0F172A] border-slate-800 text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        <span
+                          className="w-3 h-3 rounded-full border border-white/30"
+                          style={{ backgroundColor: sw.shutter }}
+                        />
+                        <span>{isAr ? sw.labelAr : sw.labelEn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : activeMode === 'INPAINT' && inpaintingResult && uploadedPhotoBase64 ? (
             <div className="space-y-4">
               <div
                 dir="ltr"
