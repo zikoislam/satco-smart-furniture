@@ -3,9 +3,9 @@ export const dynamic = 'force-dynamic';
 
 import React, { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
-import { ShieldAlert, Tag, Factory, DollarSign, MessageSquare, Wrench } from 'lucide-react';
+import { ShieldAlert, Tag, Factory, DollarSign, MessageSquare, Wrench, Box } from 'lucide-react';
 
-type AdminTab = 'aging' | 'fraud' | 'coupons' | 'production' | 'reviews' | 'ops';
+type AdminTab = 'aging' | 'fraud' | 'coupons' | 'production' | 'reviews' | 'ops' | 'designs';
 const inputCls = 'w-full rounded-lg border border-stone-300 px-3 py-2 text-sm';
 const btnCls = 'rounded-lg bg-stone-900 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-stone-700 disabled:opacity-50';
 
@@ -37,6 +37,26 @@ export default function AdminDashboardPage() {
   const [landed, setLanded] = useState({ shipmentId: '', allocationMethod: 'BY_VALUE', applyToMaterialCost: false });
   const [tier, setTier] = useState({ channel: 'RETAIL', itemKey: '', quantity: '1' });
 
+  const [customDesigns, setCustomDesigns] = useState<any[]>([]);
+  const [newDesign, setNewDesign] = useState({
+    nameEn: '',
+    nameAr: '',
+    roomType: 'BEDROOM',
+    interiorStyle: 'CONTEMPORARY_LUXURY',
+    widthMm: 3600,
+    heightMm: 2800,
+    depthMm: 600,
+    doorsCount: 6,
+    drawersCount: 3,
+    carcassColor: '#b68b5a',
+    shutterColor: '#c2a382',
+    hasIsland: false,
+    hasTvUnit: false,
+    promptText: '',
+    basePriceSar: 7900,
+    previewImageUri: '',
+  });
+
   function authHeaders(): Record<string, string> {
     const token = typeof window !== 'undefined' ? localStorage.getItem('satco_access_token') ?? '' : '';
     return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
@@ -61,8 +81,31 @@ export default function AdminDashboardPage() {
     if (activeTab === 'coupons') { const r = await get('/api/v1/admin/coupons'); if (r?.data?.coupons) setCoupons(r.data.coupons); }
     if (activeTab === 'production') { const r = await get('/api/v1/production/jobs'); if (r?.data?.jobs) setProdJobs(r.data.jobs); }
     if (activeTab === 'reviews') { const r = await get('/api/v1/reviews'); if (r?.data?.reviews) setReviews(r.data.reviews); }
+    if (activeTab === 'designs') { const r = await get('/api/v1/ai-studio/presets'); if (r?.data?.customDesigns) setCustomDesigns(r.data.customDesigns); }
   }
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'designs') setTab('designs');
+  }, []);
   useEffect(() => { loadTab(tab); }, [tab]);
+
+  async function handleUploadCustomDesign(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await api('/api/v1/ai-studio/presets', 'POST', {
+      ...newDesign,
+      widthMm: Number(newDesign.widthMm),
+      heightMm: Number(newDesign.heightMm),
+      depthMm: Number(newDesign.depthMm),
+      doorsCount: Number(newDesign.doorsCount),
+      drawersCount: Number(newDesign.drawersCount),
+      basePriceSar: Number(newDesign.basePriceSar) || undefined,
+      previewImageUri: newDesign.previewImageUri || undefined,
+    });
+    if (res?.success) {
+      setNewDesign({ ...newDesign, nameEn: '', nameAr: '', promptText: '', previewImageUri: '' });
+      loadTab('designs');
+    }
+  }
 
   async function handleBlacklistAdd(e: React.FormEvent) { e.preventDefault(); await api('/api/v1/admin/fraud/blacklist', 'POST', { phone: phoneInput, reason: 'MANUAL_ADMIN_BLOCK' }); setPhoneInput(''); loadTab('fraud'); }
   async function handleCreateCoupon(e: React.FormEvent) { e.preventDefault(); const now = new Date(); const nextMonth = new Date(Date.now() + 30 * 86400000); await api('/api/v1/admin/coupons', 'POST', { code: couponCode, discountType: 'PERCENTAGE', discountValue: couponValue, validFrom: now.toISOString(), validUntil: nextMonth.toISOString() }); setCouponCode(''); loadTab('coupons'); }
@@ -77,7 +120,7 @@ export default function AdminDashboardPage() {
       </header>
       {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
       <div className="mb-6 flex flex-wrap gap-2">
-        <TabBtn id="aging" icon={DollarSign} label="Aging" /><TabBtn id="fraud" icon={ShieldAlert} label="Fraud" /><TabBtn id="coupons" icon={Tag} label="Coupons" /><TabBtn id="production" icon={Factory} label="Production" /><TabBtn id="reviews" icon={MessageSquare} label="Reviews" /><TabBtn id="ops" icon={Wrench} label="Ops Wiring" />
+        <TabBtn id="aging" icon={DollarSign} label="Aging" /><TabBtn id="fraud" icon={ShieldAlert} label="Fraud" /><TabBtn id="coupons" icon={Tag} label="Coupons" /><TabBtn id="production" icon={Factory} label="Production" /><TabBtn id="reviews" icon={MessageSquare} label="Reviews" /><TabBtn id="ops" icon={Wrench} label="Ops Wiring" /><TabBtn id="designs" icon={Box} label="3D Designs" />
       </div>
 
       {tab === 'aging' && <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"><h2 className="mb-3 text-base font-bold">Overdue Aging</h2><p className="text-sm text-stone-600">Total overdue: {aging?.totalOverdueSar ?? '0.00'} SAR</p><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{Object.entries(aging?.buckets ?? {}).map(([k,v]: any) => <div key={k} className="rounded-xl bg-stone-50 p-4"><p className="text-xs uppercase text-stone-500">{k}</p><p className="text-lg font-bold">{v.totalDueSar} SAR</p><p className="text-xs text-stone-500">{v.count} items</p></div>)}</div></div>}
@@ -103,6 +146,77 @@ export default function AdminDashboardPage() {
 
         <section className="lg:col-span-2 rounded-2xl border border-stone-200 bg-stone-950 p-5 text-stone-100 shadow-sm"><h3 className="font-bold mb-2">Last API Response</h3><pre className="overflow-auto text-xs leading-relaxed">{opsOut || 'No call yet.'}</pre></section>
       </div>}
+
+      {tab === 'designs' && (
+        <div className="grid gap-6 lg:grid-cols-12">
+          <form onSubmit={handleUploadCustomDesign} className="lg:col-span-7 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-stone-900">Upload Custom 3D Design for AI Room Studio</h2>
+              <a href={`/${locale}/ai-studio`} className="text-xs font-bold text-sky-700 underline">Open AI 3D Studio →</a>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><label className="block text-xs font-semibold text-stone-600 mb-1">Design Name (English)</label><input required className={inputCls} value={newDesign.nameEn} onChange={e=>setNewDesign({...newDesign,nameEn:e.target.value})} placeholder="e.g. Jeddah Royal Walk-in Wardrobe" /></div>
+              <div><label className="block text-xs font-semibold text-stone-600 mb-1">Design Name (Arabic)</label><input required className={inputCls} value={newDesign.nameAr} onChange={e=>setNewDesign({...newDesign,nameAr:e.target.value})} placeholder="مثال: غرفة ملابس جدة الملكية" /></div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">Room Space</label>
+                <select className={inputCls} value={newDesign.roomType} onChange={e=>setNewDesign({...newDesign,roomType:e.target.value})}>
+                  <option value="BEDROOM">BEDROOM</option><option value="WALK_IN_CLOSET">WALK_IN_CLOSET</option><option value="MAJLIS">MAJLIS</option><option value="LIVING_ROOM">LIVING_ROOM</option><option value="KITCHEN">KITCHEN</option><option value="HOME_OFFICE">HOME_OFFICE</option><option value="DINING_ROOM">DINING_ROOM</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-600 mb-1">Interior Style</label>
+                <select className={inputCls} value={newDesign.interiorStyle} onChange={e=>setNewDesign({...newDesign,interiorStyle:e.target.value})}>
+                  <option value="CONTEMPORARY_LUXURY">CONTEMPORARY_LUXURY</option><option value="NEOCLASSICAL_SAUDI">NEOCLASSICAL_SAUDI</option><option value="MODERN_MINIMALIST">MODERN_MINIMALIST</option><option value="SCANDINAVIAN">SCANDINAVIAN</option><option value="JAPANDI">JAPANDI</option><option value="TRADITIONAL_NAJDI_FUSION">TRADITIONAL_NAJDI_FUSION</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid gap-3 grid-cols-2 sm:grid-cols-5">
+              <div><label className="block text-xs text-stone-600 mb-1">Width (mm)</label><input type="number" className={inputCls} value={newDesign.widthMm} onChange={e=>setNewDesign({...newDesign,widthMm:Number(e.target.value)})} /></div>
+              <div><label className="block text-xs text-stone-600 mb-1">Height (mm)</label><input type="number" className={inputCls} value={newDesign.heightMm} onChange={e=>setNewDesign({...newDesign,heightMm:Number(e.target.value)})} /></div>
+              <div><label className="block text-xs text-stone-600 mb-1">Depth (mm)</label><input type="number" className={inputCls} value={newDesign.depthMm} onChange={e=>setNewDesign({...newDesign,depthMm:Number(e.target.value)})} /></div>
+              <div><label className="block text-xs text-stone-600 mb-1">Doors</label><input type="number" min={1} max={8} className={inputCls} value={newDesign.doorsCount} onChange={e=>setNewDesign({...newDesign,doorsCount:Number(e.target.value)})} /></div>
+              <div><label className="block text-xs text-stone-600 mb-1">Drawers</label><input type="number" min={0} max={6} className={inputCls} value={newDesign.drawersCount} onChange={e=>setNewDesign({...newDesign,drawersCount:Number(e.target.value)})} /></div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div><label className="block text-xs text-stone-600 mb-1">Carcass Color</label><input type="color" className="h-10 w-full rounded-lg border border-stone-300" value={newDesign.carcassColor} onChange={e=>setNewDesign({...newDesign,carcassColor:e.target.value})} /></div>
+              <div><label className="block text-xs text-stone-600 mb-1">Shutter Color</label><input type="color" className="h-10 w-full rounded-lg border border-stone-300" value={newDesign.shutterColor} onChange={e=>setNewDesign({...newDesign,shutterColor:e.target.value})} /></div>
+              <div><label className="block text-xs text-stone-600 mb-1">Base Price (SAR)</label><input type="number" className={inputCls} value={newDesign.basePriceSar} onChange={e=>setNewDesign({...newDesign,basePriceSar:Number(e.target.value)})} /></div>
+            </div>
+            <div className="flex flex-wrap gap-4 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={newDesign.hasIsland} onChange={e=>setNewDesign({...newDesign,hasIsland:e.target.checked})} /> Include 3D Center Island</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={newDesign.hasTvUnit} onChange={e=>setNewDesign({...newDesign,hasTvUnit:e.target.checked})} /> Include 3D TV Wall Unit</label>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">AI Generation Prompt</label>
+              <textarea required rows={2} className={inputCls} value={newDesign.promptText} onChange={e=>setNewDesign({...newDesign,promptText:e.target.value})} placeholder="e.g. 3.6m bronze glass wardrobe 6 doors with center island and warm LED" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">Optional Reference Photo</label>
+              <input type="file" accept="image/*" className="text-xs" onChange={(e)=>{ const f=e.target.files?.[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ if(typeof r.result==='string') setNewDesign({...newDesign,previewImageUri:r.result}); }; r.readAsDataURL(f); }} />
+            </div>
+            <button disabled={busy} className={btnCls}>{busy ? 'Uploading...' : 'Publish Custom 3D Design to AI Studio'}</button>
+          </form>
+
+          <div className="lg:col-span-5 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-3">
+            <h3 className="text-base font-bold text-stone-900">Uploaded Custom Designs ({customDesigns.length})</h3>
+            <p className="text-xs text-stone-500">Note: Login as Staff Admin/Designer if publishing to protected Admin API.</p>
+            <div className="space-y-2.5 max-h-[460px] overflow-auto">
+              {customDesigns.map((d: any) => (
+                <div key={d.id} className="rounded-xl border border-stone-200 p-3 text-xs flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-stone-900 truncate">{d.nameEn}</div>
+                    <div className="text-stone-500">{d.roomType} · {d.widthMm}×{d.heightMm}mm · {d.doorsCount} Doors</div>
+                  </div>
+                  <button type="button" disabled={busy} onClick={async()=>{ await api(`/api/v1/ai-studio/presets?id=${encodeURIComponent(d.id)}`,'DELETE'); loadTab('designs'); }} className="rounded-lg bg-rose-50 px-2.5 py-1 text-rose-700 font-bold hover:bg-rose-100">Delete</button>
+                </div>
+              ))}
+              {customDesigns.length === 0 && <div className="rounded-xl border border-dashed border-stone-200 p-4 text-center text-xs text-stone-400">No custom admin designs uploaded yet. Built-in Popular 3D Designs are already live in AI Studio.</div>}
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

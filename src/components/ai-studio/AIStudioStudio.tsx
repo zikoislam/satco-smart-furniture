@@ -35,6 +35,7 @@ import {
   MatchedCatalogItem,
 } from '@/modules/ai-studio/ai-studio.types';
 import { parseDesignCommand } from '@/modules/ai-studio/command-parser';
+import { POPULAR_3D_DESIGNS, Room3DDesignPreset } from '@/modules/ai-studio/popular-designs';
 
 const EGGER_3D_SWATCHES = [
   { id: 'halifax', labelEn: 'Halifax Oak', labelAr: 'بلوط هاليفاكس', carcass: '#b68b5a', shutter: '#c2a382' },
@@ -64,29 +65,6 @@ interface VersionSnapshot {
   inpaintData: any | null;
   promptUsed: string;
 }
-
-const STYLE_PRESET_CHIPS = [
-  {
-    id: 'bronze-fluted',
-    labelEn: 'Bronze Fluted Glass & Warm LED Profiles',
-    labelAr: 'زجاج مضلع برونزي مع إنارة LED دافئة',
-  },
-  {
-    id: 'floating-marble',
-    labelEn: 'Floating Marble TV Unit with Acoustic Slats',
-    labelAr: 'وحدة تلفزيون رخامية معلقة مع شرائح صوتية',
-  },
-  {
-    id: 'his-her-closet',
-    labelEn: 'His & Her Luxury Walk-in Wardrobe with Island',
-    labelAr: 'غرفة ملابس فاخرة مزدوجة مع جزيرة وسطية',
-  },
-  {
-    id: 'blum-corner',
-    labelEn: 'Hidden Soft-Close Blum Corner Storage',
-    labelAr: 'تخزين زاوية مخفي بسكك Blum ناعمة الإغلاق',
-  },
-];
 
 const QUICK_REFINE_PILLS = [
   { id: 'matte-black', en: 'Matte Black U999', ar: 'أسود مطفي U999' },
@@ -169,6 +147,23 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
   const [concept, setConcept] = useState<GeneratedConceptResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [versions, setVersions] = useState<VersionSnapshot[]>([]);
+
+  // Popular + Admin-Uploaded Custom 3D Room Designs
+  const [designPresets, setDesignPresets] = useState<Room3DDesignPreset[]>(POPULAR_3D_DESIGNS);
+  const [selectedPresetId, setSelectedPresetId] = useState<string>('');
+
+  useEffect(() => {
+    fetch('/api/v1/ai-studio/presets')
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.success && Array.isArray(res?.data?.designs) && res.data.designs.length > 0) {
+          setDesignPresets(res.data.designs);
+        }
+      })
+      .catch(() => {
+        // Built-in popular designs remain ready
+      });
+  }, []);
 
   // Phase 3: In-Painting, Brush Masking & Before/After Slider States
   const [uploadedPhotoBase64, setUploadedPhotoBase64] = useState<string | null>(null);
@@ -431,22 +426,29 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     }
   }, [lightingMode, isAr]);
 
-  const handlePresetClick = (chipEn: string, chipAr: string) => {
-    const text = isAr ? chipAr : chipEn;
-    setPrompt((prev) => {
-      if (!prev.trim()) return text;
-      if (prev.includes(text)) return prev;
-      return `${prev.trim()}, ${text}`;
-    });
+  const handleSelectPopularDesign = (presetId: string) => {
+    setSelectedPresetId(presetId);
+    const chosen = designPresets.find((d) => d.id === presetId);
+    if (!chosen) return;
 
-    // Immediate live 3D preview feedback when selecting preset chips
-    const lower = chipEn.toLowerCase();
-    if (lower.includes('island')) setHasIsland(true);
-    if (lower.includes('tv') || lower.includes('marble')) setHasTvUnit(true);
-    if (lower.includes('bronze') || lower.includes('fluted')) {
-      setCarcassColor('#7c532e');
-      setShutterColor('#8c6239');
-    }
+    setRoomType(chosen.roomType);
+    setStyle(chosen.interiorStyle);
+    setHasManual3DEdit(true);
+    setCabWidthMm(chosen.widthMm);
+    setCabHeightMm(chosen.heightMm);
+    setCabDepthMm(chosen.depthMm);
+    setDoorsCount(chosen.doorsCount);
+    setDrawersCount(chosen.drawersCount);
+    setCarcassColor(chosen.carcassColor);
+    setShutterColor(chosen.shutterColor);
+    setHasIsland(chosen.hasIsland);
+    setHasTvUnit(chosen.hasTvUnit);
+    setPrompt(chosen.promptText);
+    setPreviewView('3D');
+
+    // Ensure room dimensions comfortably fit the chosen 3D showcase design
+    setRoomWidthM((prev) => Math.max(prev, +(chosen.widthMm / 1000 + 0.6).toFixed(1)));
+    setCeilingHeightM((prev) => Math.max(prev, +(chosen.heightMm / 1000 + 0.2).toFixed(1)));
   };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1151,38 +1153,63 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
             </div>
           )}
 
-          {/* Shared Intelligent Style Preset Chips + AI Command Box (Works in BOTH modes!) */}
+          {/* Popular & Admin Custom 3D Designs Dropdown + AI Command Box (Works in BOTH modes!) */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                {isAr
+                  ? 'تصاميم 3D جاهزة ومخصصة (اختر للعرض المباشر)'
+                  : 'Popular & Custom 3D Room Designs'}
+              </label>
+              <Link
+                href={`/${lang}/admin?tab=designs`}
+                className="text-[10px] font-bold text-sky-400 hover:text-sky-300 underline"
+              >
+                {isAr ? '+ رفع تصميم من الإدارة' : '+ Admin Upload Design'}
+              </Link>
+            </div>
+
+            <select
+              value={selectedPresetId}
+              onChange={(e) => handleSelectPopularDesign(e.target.value)}
+              className="w-full bg-[#0F172A] border border-amber-500/40 rounded-xl px-3 py-2.5 text-xs font-semibold text-white focus:ring-2 focus:ring-amber-400 focus:outline-none"
+            >
+              <option value="">
+                {isAr
+                  ? '-- اختر تصميماً شائعاً أو مخصصاً للعرض بـ 3D --'
+                  : '-- Select a Popular or Custom 3D Design to View --'}
+              </option>
+              {designPresets.some((d) => d.source === 'ADMIN_CUSTOM') && (
+                <optgroup label={isAr ? '🏢 تصاميم الإدارة المخصصة' : '🏢 Admin Custom Uploaded 3D Designs'}>
+                  {designPresets
+                    .filter((d) => d.source === 'ADMIN_CUSTOM')
+                    .map((d) => (
+                      <option key={d.id} value={d.id}>
+                        ★ {isAr ? d.nameAr : d.nameEn} ({d.widthMm}×{d.heightMm}mm · {d.doorsCount}D)
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              <optgroup label={isAr ? '✨ التصاميم الشائعة (SATCO 3D)' : '✨ SATCO Popular 3D Showroom Designs'}>
+                {designPresets
+                  .filter((d) => d.source === 'POPULAR')
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {isAr ? d.nameAr : d.nameEn} ({d.widthMm}×{d.heightMm}mm · {d.doorsCount}D)
+                    </option>
+                  ))}
+              </optgroup>
+            </select>
+
+            <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 {isAr
-                  ? 'اكتب تصميم غرفتك (معاينة فورية 3D + AI)'
-                  : 'Describe Your Room (Live 3D + AI Preview)'}
+                  ? 'أو اكتب تصميم غرفتك (معاينة فورية 3D + AI)'
+                  : 'Or Describe Your Custom Room (Live 3D + AI)'}
               </label>
               <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">
                 {isAr ? '⚡ يتحدث الـ 3D أثناء الكتابة' : '⚡ Live 3D updates as you type'}
               </span>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {STYLE_PRESET_CHIPS.map((chip) => {
-                const text = isAr ? chip.labelAr : chip.labelEn;
-                const active = prompt.includes(text);
-                return (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => handlePresetClick(chip.labelEn, chip.labelAr)}
-                    className={`text-[11px] px-2.5 py-1 rounded-full border transition font-medium ${
-                      active
-                        ? 'bg-sky-500/25 border-sky-400 text-sky-200'
-                        : 'bg-[#0F172A] border-slate-700/80 text-slate-300 hover:border-amber-400/60 hover:text-amber-300'
-                    }`}
-                  >
-                    + {text}
-                  </button>
-                );
-              })}
             </div>
 
             <textarea
