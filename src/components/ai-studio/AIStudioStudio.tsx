@@ -34,6 +34,7 @@ import {
   GeneratedConceptResult,
   MatchedCatalogItem,
 } from '@/modules/ai-studio/ai-studio.types';
+import { parseDesignCommand } from '@/modules/ai-studio/command-parser';
 
 const EGGER_3D_SWATCHES = [
   { id: 'halifax', labelEn: 'Halifax Oak', labelAr: 'بلوط هاليفاكس', carcass: '#b68b5a', shutter: '#c2a382' },
@@ -243,14 +244,42 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
     };
   }, [roomWidthM, roomLengthM, ceilingHeightM, roomType]);
 
+  // Live real-time command parser as the customer types in the prompt box
+  const liveParsedPrompt = useMemo(
+    () =>
+      parseDesignCommand(prompt, {
+        widthMm: autoLayout.widthMm,
+        lengthMm: autoLayout.lengthMm,
+        heightMm: autoLayout.heightMm,
+      }),
+    [prompt, autoLayout.widthMm, autoLayout.lengthMm, autoLayout.heightMm]
+  );
+
+  // Sync 3D Room live as the customer types prompt commands (before even clicking Generate!)
+  useEffect(() => {
+    if (!prompt.trim()) return;
+    setHasManual3DEdit(false);
+    if (liveParsedPrompt.targetWidthMm) setCabWidthMm(liveParsedPrompt.targetWidthMm);
+    if (liveParsedPrompt.targetHeightMm) setCabHeightMm(liveParsedPrompt.targetHeightMm);
+    if (liveParsedPrompt.doorCount) {
+      setDoorsCount(Math.min(8, Math.max(2, liveParsedPrompt.doorCount)));
+    }
+    if (liveParsedPrompt.finishColorHex) {
+      setCarcassColor(liveParsedPrompt.finishColorHex);
+      setShutterColor(liveParsedPrompt.finishColorHex);
+    }
+    if (liveParsedPrompt.features.includes('CENTER_ISLAND')) setHasIsland(true);
+    if (liveParsedPrompt.requestedCategories.includes('TV_UNIT')) setHasTvUnit(true);
+  }, [prompt, liveParsedPrompt]);
+
   // Auto-sync 3D cabinetry dimensions with Room Auto-Calculator when user hasn't manually overridden 3D sliders
   useEffect(() => {
-    if (hasManual3DEdit || concept) return;
+    if (hasManual3DEdit || concept || prompt.trim().length > 0) return;
     setCabWidthMm(autoLayout.recommendedRunMm);
     setCabHeightMm(autoLayout.recommendedHeightMm);
     setDoorsCount(autoLayout.bayCount);
     setHasTvUnit(roomType === 'LIVING_ROOM' || roomType === 'MAJLIS');
-  }, [autoLayout, roomType, hasManual3DEdit, concept]);
+  }, [autoLayout, roomType, hasManual3DEdit, concept, prompt]);
 
   const sync3DFromMatchedItems = (items: MatchedCatalogItem[], promptText?: string) => {
     setHasManual3DEdit(false);
@@ -1124,11 +1153,17 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
 
           {/* Shared Intelligent Style Preset Chips + AI Command Box (Works in BOTH modes!) */}
           <div className="space-y-2.5">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              {isAr
-                ? 'أوامر التصميم الذكية (بضغطة واحدة أو كتابة)'
-                : 'AI Design Commands & Preset Chips'}
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                {isAr
+                  ? 'اكتب تصميم غرفتك (معاينة فورية 3D + AI)'
+                  : 'Describe Your Room (Live 3D + AI Preview)'}
+              </label>
+              <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                {isAr ? '⚡ يتحدث الـ 3D أثناء الكتابة' : '⚡ Live 3D updates as you type'}
+              </span>
+            </div>
+
             <div className="flex flex-wrap gap-1.5">
               {STYLE_PRESET_CHIPS.map((chip) => {
                 const text = isAr ? chip.labelAr : chip.labelEn;
@@ -1149,17 +1184,38 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                 );
               })}
             </div>
+
             <textarea
               rows={2}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={
                 isAr
-                  ? 'مثال: خزانة 3.6 متر بلوط هاليفاكس 6 أبواب مع زجاج برونزي وإنارة LED دافئة...'
-                  : 'e.g. 3.6m bronze glass wardrobe 6 doors with Halifax Oak and warm LED...'
+                  ? 'اكتب هنا ما تريده لرؤية المعاينة فوراً (مثال: خزانة 3.6 متر بلوط هاليفاكس 6 أبواب مع جزيرة وسطية وإنارة LED)...'
+                  : 'Type what you want to see live preview (e.g. 3.6m bronze wardrobe 6 doors with center island and warm LED)...'
               }
-              className="w-full bg-[#0F172A]/90 border border-slate-700/80 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:ring-2 focus:ring-sky-500 focus:outline-none"
+              className="w-full bg-[#0F172A]/90 border border-slate-700/80 rounded-xl p-3 text-xs text-white placeholder-slate-400 focus:ring-2 focus:ring-sky-500 focus:outline-none"
             />
+
+            <p className="text-[10px] text-slate-400 leading-relaxed">
+              {isAr
+                ? '💡 اكتب المقاس (مثل 3.6m)، اللون (oak / bronze / black / white)، عدد الأبواب (6 doors)، أو أضف (island / TV) لمشاهدة التعديل مباشرة، ثم اضغط الزر بالأسفل لعرض صورة AI الواقعية.'
+                : '💡 Tip: Type size (e.g. 3.6m), color (oak, bronze, black, white), doors (6 doors), or island/TV to preview live in 3D — then click Generate below for the photorealistic AI photo & quote.'}
+            </p>
+
+            {prompt.trim().length > 0 && (
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/25 text-[10px] text-sky-200">
+                <CheckCircle2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>
+                  <strong className="text-sky-400">
+                    {isAr ? 'معاينة الأمر المباشرة:' : 'Live Preview Parsed:'}
+                  </strong>{' '}
+                  {isAr
+                    ? liveParsedPrompt.normalizedPromptSummaryAr
+                    : liveParsedPrompt.normalizedPromptSummaryEn}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Primary Action Button */}
@@ -1175,15 +1231,15 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                   <RefreshCw className="w-4 h-4 animate-spin" />
                   <span>
                     {isAr
-                      ? 'جاري توليد التصميم بالذكاء الاصطناعي...'
-                      : 'Rendering AI Photorealistic Concept...'}
+                      ? 'جاري توليد المعاينة 3D وصورة AI...'
+                      : 'Rendering Live 3D + AI Photo Preview...'}
                   </span>
                 </>
               ) : (
                 <>
                   <Sparkles className="w-4 h-4 text-amber-200 animate-pulse" />
                   <span>
-                    {isAr ? 'توليد التصميم والمواصفات الهندسية ✨' : 'Generate AI Concept & Specs ✨'}
+                    {isAr ? 'توليد المعاينة 3D وصورة AI الواقعية ✨' : 'Generate 3D + AI Photo Preview ✨'}
                   </span>
                 </>
               )}
