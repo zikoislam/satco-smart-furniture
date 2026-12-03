@@ -1,9 +1,33 @@
 'use client';
 
-import React, { Suspense, useEffect, useRef, useState } from 'react';
+import React, { Component, Suspense, useEffect, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
-import { ContactShadows, Grid, OrbitControls } from '@react-three/drei';
+import { ContactShadows, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
+
+class WebGLErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean; errorMessage: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, errorMessage: error?.message || 'WebGL initialization error' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center text-xs text-amber-300 bg-slate-950/90">
+          <p className="font-bold">3D WebGL View Unavailable in This Browser</p>
+          <p className="text-slate-400 mt-1">{this.state.errorMessage}</p>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 import { ParametricWardrobe } from '@/components/3d/ParametricWardrobe';
 import { computeAutoShelvesCount } from '@/components/3d/wardrobe-math';
 
@@ -268,6 +292,7 @@ export function Room3DViewer({
         </span>
       </div>
 
+      <WebGLErrorBoundary>
       <Canvas shadows camera={{ position: [3.2, 2.6, 4.5], fov: 44 }}>
         <ambientLight intensity={lightTheme.ambient} color={lightTheme.mainColor} />
         <directionalLight
@@ -292,16 +317,9 @@ export function Room3DViewer({
             <planeGeometry args={[safeRoomW, safeRoomL]} />
             <meshStandardMaterial color="#2a231c" roughness={0.55} />
           </mesh>
-          <Grid
-            position={[0, 0.002, 0]}
-            args={[safeRoomW, safeRoomL]}
-            cellSize={0.5}
-            cellThickness={0.5}
-            cellColor="#475569"
-            sectionSize={1}
-            sectionThickness={1}
-            sectionColor="#38bdf8"
-            fadeDistance={14}
+          <gridHelper
+            args={[Math.max(safeRoomW, safeRoomL), 10, '#38bdf8', '#334155']}
+            position={[0, 0.003, 0]}
           />
 
           {/* 2. Back Architectural Wall */}
@@ -413,6 +431,7 @@ export function Room3DViewer({
           cabinetD={cabD}
         />
       </Canvas>
+      </WebGLErrorBoundary>
     </div>
   );
 }

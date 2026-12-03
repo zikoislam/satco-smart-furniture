@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
-import dynamic from 'next/dynamic';
 import { useLocale } from 'next-intl';
 import Link from 'next/link';
+import { Room3DViewer } from '@/components/3d/Room3DViewer';
 import {
   Sparkles,
   UploadCloud,
@@ -34,19 +34,6 @@ import {
   GeneratedConceptResult,
   MatchedCatalogItem,
 } from '@/modules/ai-studio/ai-studio.types';
-
-const Room3DViewer = dynamic(
-  () => import('@/components/3d/Room3DViewer').then((m) => m.Room3DViewer),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-[430px] md:h-[490px] w-full rounded-2xl border border-sky-500/30 bg-[#0B1120] flex flex-col items-center justify-center text-xs text-sky-300 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-400" />
-        <span>Loading 3D Interactive Room Studio...</span>
-      </div>
-    ),
-  }
-);
 
 const EGGER_3D_SWATCHES = [
   { id: 'halifax', labelEn: 'Halifax Oak', labelAr: 'بلوط هاليفاكس', carcass: '#b68b5a', shutter: '#c2a382' },
