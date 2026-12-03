@@ -422,6 +422,15 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
       if (prev.includes(text)) return prev;
       return `${prev.trim()}, ${text}`;
     });
+
+    // Immediate live 3D preview feedback when selecting preset chips
+    const lower = chipEn.toLowerCase();
+    if (lower.includes('island')) setHasIsland(true);
+    if (lower.includes('tv') || lower.includes('marble')) setHasTvUnit(true);
+    if (lower.includes('bronze') || lower.includes('fluted')) {
+      setCarcassColor('#7c532e');
+      setShutterColor('#8c6239');
+    }
   };
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -498,9 +507,6 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
         const resultData: GeneratedConceptResult = data.data;
         setConcept(resultData);
         sync3DFromMatchedItems(resultData.matchedFurnitureItems, activePrompt);
-        if (resultData.renderMode === 'PHOTOREALISTIC_AI') {
-          setPreviewView('PHOTO');
-        }
         setWallWidth(autoLayout.widthMm);
         setWallLength(autoLayout.lengthMm);
         setCeilingHeight(autoLayout.heightMm);
@@ -1578,6 +1584,46 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                   })}
                 </div>
               </div>
+
+              {/* Companion AI Concept & Photorealistic Thumbnail Card (while staying inside 3D Room!) */}
+              {concept && (
+                <div className="p-3 rounded-2xl bg-[#0B1120]/90 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={concept.visualizationImageUri}
+                      alt={isAr ? concept.titleAr : concept.titleEn}
+                      onClick={() => setPreviewView('PHOTO')}
+                      className="w-24 h-16 rounded-xl object-cover border border-slate-700 cursor-pointer hover:border-amber-400 transition shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">
+                        {isAr ? concept.titleAr : concept.titleEn}
+                      </div>
+                      {(concept.appliedCommandSummaryEn || concept.appliedCommandSummaryAr) && (
+                        <div className="text-[10px] text-sky-300 truncate mt-0.5">
+                          ✓ {isAr ? concept.appliedCommandSummaryAr : concept.appliedCommandSummaryEn}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPreviewView('PHOTO')}
+                        className="mt-1.5 text-[10px] font-bold text-amber-300 hover:text-amber-200 underline"
+                      >
+                        {isAr ? 'عرض صورة AI بالحجم الكامل ←' : 'View Full AI Photo Render →'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="text-[10px] text-slate-400 block">
+                      {isAr ? 'الإجمالي (١٥٪ ضريبة)' : 'Total (15% VAT)'}
+                    </span>
+                    <span className="text-base font-black text-amber-400 font-mono">
+                      {financialBreakdown.grandTotal.toLocaleString()} SAR
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           ) : activeMode === 'INPAINT' && inpaintingResult && uploadedPhotoBase64 ? (
             <div className="space-y-4">
