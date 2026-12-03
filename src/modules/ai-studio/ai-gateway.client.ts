@@ -513,7 +513,7 @@ export async function generateOrEditImageViaCloudflare(
         }
       : {
           prompt: options.prompt,
-          num_steps: 6,
+          steps: 6,
         };
 
     const response = await fetch(endpoint, {
