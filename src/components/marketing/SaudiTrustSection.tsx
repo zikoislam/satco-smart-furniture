@@ -18,7 +18,7 @@ const VIDEO_STORIES = [
     quoteAr: '"التفصيل بالمليمتر والجودة الألمانية في التركيب فاقت توقعاتنا، والالتزام بالموعد ممتاز."',
     quoteEn: '"Millimeter precision and German CNC finishing exceeded expectations, delivered on time."',
     duration: '0:28',
-    videoUrl: 'https://vjs.zencdn.net/v/oceans.mp4',
+    videoUrl: 'https://assets.mixkit.co/videos/4046/4046-1080.mp4',
     thumb: 'https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?w=600&auto=format&fit=crop&q=80',
   },
   {
@@ -29,7 +29,7 @@ const VIDEO_STORIES = [
     quoteAr: '"خدمة التصميم 3D قبل التصنيع أعطتنا ثقة كاملة في الألوان والمساحات."',
     quoteEn: '"The 3D preview before factory cutting gave us 100% confidence in colors and sizing."',
     duration: '0:24',
-    videoUrl: 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4',
+    videoUrl: 'https://assets.mixkit.co/videos/4198/4198-1080.mp4',
     thumb: 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?w=600&auto=format&fit=crop&q=80',
   },
   {
@@ -40,7 +40,7 @@ const VIDEO_STORIES = [
     quoteAr: 'شاهد مراحل قص ألواح Egger النمساوية وتطبيق شريط الليزر Rehau 1mm قبل الشحن.',
     quoteEn: 'Watch Austrian Egger board nesting, Homag CNC cutting & Rehau 1mm laser edge-banding.',
     duration: '0:45',
-    videoUrl: 'https://www.w3schools.com/html/mov_bbb.mp4',
+    videoUrl: 'https://assets.mixkit.co/videos/39692/39692-360.mp4',
     thumb: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=600&auto=format&fit=crop&q=80',
   },
 ];
