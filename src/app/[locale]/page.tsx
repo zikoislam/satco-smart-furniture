@@ -6,6 +6,7 @@ import { useLocale } from 'next-intl';
 import Link from 'next/link';
 import AiSoftwareNavbar from '@/components/navigation/AiSoftwareNavbar';
 import { FreeConsultationOffer } from '@/components/marketing/FreeConsultationOffer';
+import { SaudiTrustSection } from '@/components/marketing/SaudiTrustSection';
 
 export default function HomePage() {
   const locale = useLocale();
@@ -288,6 +289,9 @@ export default function HomePage() {
       <main className="max-w-7xl mx-auto px-4 md:px-8 py-6 space-y-8">
         {/* Free Consultation + 3D Design Offer (Google / Meta / Instagram Reels Lead Capture) */}
         <FreeConsultationOffer lang={isAr ? 'ar' : 'en'} />
+
+        {/* Saudi Trust Pillars: Arabic Video Reviews, SASO/ISO, 10-Year Warranty, CR & VAT */}
+        <SaudiTrustSection lang={isAr ? 'ar' : 'en'} />
 
         {/* 4. eBay-Style Hero Section + Hero-Matched Sample Box Showcase */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
