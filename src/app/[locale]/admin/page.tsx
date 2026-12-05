@@ -3,9 +3,9 @@ export const dynamic = 'force-dynamic';
 
 import React, { useEffect, useState } from 'react';
 import { useLocale } from 'next-intl';
-import { ShieldAlert, Tag, Factory, DollarSign, MessageSquare, Wrench, Box } from 'lucide-react';
+import { ShieldAlert, Tag, Factory, DollarSign, MessageSquare, Wrench, Box, Share2 } from 'lucide-react';
 
-type AdminTab = 'aging' | 'fraud' | 'coupons' | 'production' | 'reviews' | 'ops' | 'designs';
+type AdminTab = 'aging' | 'fraud' | 'coupons' | 'production' | 'reviews' | 'ops' | 'designs' | 'growth';
 const inputCls = 'w-full rounded-lg border border-stone-300 px-3 py-2 text-sm';
 const btnCls = 'rounded-lg bg-stone-900 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-stone-700 disabled:opacity-50';
 
@@ -36,6 +36,8 @@ export default function AdminDashboardPage() {
   const [sample, setSample] = useState({ colourSwatchId: '', sampleBoxOrderId: '', approvalId: '', decision: 'APPROVE', rejectedReason: '' });
   const [landed, setLanded] = useState({ shipmentId: '', allocationMethod: 'BY_VALUE', applyToMaterialCost: false });
   const [tier, setTier] = useState({ channel: 'RETAIL', itemKey: '', quantity: '1' });
+  const [wholesalePkg, setWholesalePkg] = useState<'PANELS' | 'MARBLE_ONYX' | 'BLUM_HARDWARE' | 'VILLA_B2B'>('PANELS');
+  const [wholesaleChannel, setWholesaleChannel] = useState<'telegram' | 'facebook' | 'haraj'>('telegram');
 
   const [customDesigns, setCustomDesigns] = useState<any[]>([]);
   const [newDesign, setNewDesign] = useState({
@@ -120,7 +122,7 @@ export default function AdminDashboardPage() {
       </header>
       {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
       <div className="mb-6 flex flex-wrap gap-2">
-        <TabBtn id="aging" icon={DollarSign} label="Aging" /><TabBtn id="fraud" icon={ShieldAlert} label="Fraud" /><TabBtn id="coupons" icon={Tag} label="Coupons" /><TabBtn id="production" icon={Factory} label="Production" /><TabBtn id="reviews" icon={MessageSquare} label="Reviews" /><TabBtn id="ops" icon={Wrench} label="Ops Wiring" /><TabBtn id="designs" icon={Box} label="3D Designs" />
+        <TabBtn id="aging" icon={DollarSign} label="Aging" /><TabBtn id="fraud" icon={ShieldAlert} label="Fraud" /><TabBtn id="coupons" icon={Tag} label="Coupons" /><TabBtn id="production" icon={Factory} label="Production" /><TabBtn id="reviews" icon={MessageSquare} label="Reviews" /><TabBtn id="ops" icon={Wrench} label="Ops Wiring" /><TabBtn id="designs" icon={Box} label="3D Designs" /><TabBtn id="growth" icon={Share2} label="Marketplace & Wholesale" />
       </div>
 
       {tab === 'aging' && <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"><h2 className="mb-3 text-base font-bold">Overdue Aging</h2><p className="text-sm text-stone-600">Total overdue: {aging?.totalOverdueSar ?? '0.00'} SAR</p><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{Object.entries(aging?.buckets ?? {}).map(([k,v]: any) => <div key={k} className="rounded-xl bg-stone-50 p-4"><p className="text-xs uppercase text-stone-500">{k}</p><p className="text-lg font-bold">{v.totalDueSar} SAR</p><p className="text-xs text-stone-500">{v.count} items</p></div>)}</div></div>}
@@ -217,6 +219,55 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      {tab === 'growth' && (() => {
+        const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://satco-smart-furniture-cywd.vercel.app';
+        const trackedUrl = `${baseUrl}/${locale}/ai-studio?utm_source=${wholesaleChannel}_group&utm_medium=wholesale&utm_campaign=${wholesalePkg.toLowerCase()}`;
+        const pkgMap: Record<typeof wholesalePkg, string> = {
+          PANELS: `🏭 عرض الجملة للمقاولين ومصانع الأثاث (SATCO Jeddah & Riyadh)\n✅ ألواح Egger & Formica أصلية بأسعار المصنع\n✅ قص CNC ألماني + شريط ليزر Rehau 1mm\n🎁 استشارة مجانية + تصميم 3D لمشروعك:\n${trackedUrl}`,
+          MARBLE_ONYX: `🏛️ توريد وتركيب بديل الرخام والأونيكس المضيء (Onyx & Artificial Marble)\n✅ للمقاولين والفنادق والمطاعم في الرياض وجدة\n🎁 معاينة وتصميم 3D مجاني:\n${trackedUrl}`,
+          BLUM_HARDWARE: `🔩 أسعار الجملة لإكسسوارات Blum النمساوية (Tandembox / Aventos HF) + إنارة LED\n✅ توصيل سريع داخل المملكة + فواتير ZATCA 15%\n👉 اطلب تسعيرة المقاولين:\n${trackedUrl}`,
+          VILLA_B2B: `🏠 عقود تنفيذ مشاريع الفلل والمكاتب والفنادق (B2B Turnkey)\n✅ خزائن، مطابخ ألمانية، وتكسيات جدارية\n🎁 احجز استشارة + تصميم 3D مجاني:\n${trackedUrl}`,
+        };
+        const generatedPost = pkgMap[wholesalePkg];
+        return (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-4">
+              <h2 className="text-base font-bold text-stone-900">1. Accessories Marketplace Feeds (Haraj / Noon / Amazon.sa)</h2>
+              <p className="text-xs text-stone-500">Download ready CSV/JSON feeds with SAR pricing + 15% ZATCA VAT to upload to Noon, Amazon.sa, or Haraj.</p>
+              <div className="flex flex-wrap gap-2">
+                <a href="/api/feeds/marketplace?channel=amazon&format=csv" className={btnCls}>Amazon.sa CSV</a>
+                <a href="/api/feeds/marketplace?channel=noon&format=csv" className={btnCls}>Noon Seller CSV</a>
+                <a href="/api/feeds/marketplace?channel=haraj&format=json" target="_blank" rel="noopener noreferrer" className={btnCls}>Haraj JSON Feed</a>
+                <a href="/api/feeds/google-merchant.xml" target="_blank" rel="noopener noreferrer" className="rounded-lg border border-stone-300 px-3 py-2 text-xs font-bold text-stone-700 hover:bg-stone-100">Google Merchant XML</a>
+                <a href="/api/feeds/meta-catalog.xml" target="_blank" rel="noopener noreferrer" className="rounded-lg border border-stone-300 px-3 py-2 text-xs font-bold text-stone-700 hover:bg-stone-100">Meta Catalog XML</a>
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-4">
+              <h2 className="text-base font-bold text-stone-900">2. Contractor Wholesale Post (Facebook & Telegram Groups)</h2>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <select className={inputCls} value={wholesalePkg} onChange={e=>setWholesalePkg(e.target.value as any)}>
+                  <option value="PANELS">Egger & Formica Bulk Sheets</option>
+                  <option value="MARBLE_ONYX">Artificial Marble & Backlit Onyx</option>
+                  <option value="BLUM_HARDWARE">Blum Hardware & LED Wholesale</option>
+                  <option value="VILLA_B2B">Villa / Hotel / Office B2B Turnkey</option>
+                </select>
+                <select className={inputCls} value={wholesaleChannel} onChange={e=>setWholesaleChannel(e.target.value as any)}>
+                  <option value="telegram">Telegram Contractor Group</option>
+                  <option value="facebook">Facebook Wholesale Group</option>
+                  <option value="haraj">Haraj Listing</option>
+                </select>
+              </div>
+              <textarea readOnly rows={5} className={`${inputCls} bg-stone-50 font-sans text-xs`} value={generatedPost} />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={()=>{ navigator.clipboard?.writeText(generatedPost); setNotice('Wholesale post copied to clipboard!'); }} className={btnCls}>Copy Post</button>
+                <a href={`https://t.me/share/url?url=${encodeURIComponent(trackedUrl)}&text=${encodeURIComponent(generatedPost)}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white hover:bg-sky-500">Share to Telegram</a>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
     </main>
   );
 }
