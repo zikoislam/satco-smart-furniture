@@ -53,6 +53,42 @@ const FALLBACK_SWATCHES: MaterialSwatchItem[] = [
     inStock: true,
     roughness: 0.35,
   },
+  {
+    id: 'ms-4',
+    code: 'FRM-STONE-HPL',
+    nameEn: 'Formica Brushed Stone',
+    nameAr: 'فورمايكا حجري مصقول',
+    swatchHex: '#64748b',
+    inStock: true,
+    roughness: 0.3,
+  },
+  {
+    id: 'ms-5',
+    code: 'ART-MARBLE-CAL',
+    nameEn: 'Artificial Calacatta Marble',
+    nameAr: 'رخام صناعي كلكتا',
+    swatchHex: '#e6e3dc',
+    inStock: true,
+    roughness: 0.18,
+  },
+  {
+    id: 'ms-6',
+    code: 'ONYX-RESIN-AMB',
+    nameEn: 'Onyx Amber Backlit Resin',
+    nameAr: 'أونيكس كربونيت مضيء',
+    swatchHex: '#d99b52',
+    inStock: true,
+    roughness: 0.22,
+  },
+  {
+    id: 'ms-7',
+    code: 'MDF-FLUTED-WAL',
+    nameEn: 'Fluted MDF Wall-Cladding',
+    nameAr: 'تكسية جدارية MDF مضلعة',
+    swatchHex: '#6e4e3d',
+    inStock: true,
+    roughness: 0.52,
+  },
 ];
 
 export default function ConfiguratorPage() {

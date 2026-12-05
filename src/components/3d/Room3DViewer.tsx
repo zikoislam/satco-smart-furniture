@@ -33,6 +33,7 @@ import { computeAutoShelvesCount } from '@/components/3d/wardrobe-math';
 
 export type Room3DCameraPreset = 'OUTSIDE_ROOM' | 'INSIDE_ROOM' | 'INSIDE_CABINET';
 export type Room3DLightingMode = 'DAYLIGHT_4000K' | 'WARM_2700K' | 'BRONZE_ACCENT';
+export type WallCladdingMode = 'NONE' | 'ARTIFICIAL_MARBLE' | 'BACKLIT_ONYX' | 'FLUTED_MDF';
 
 export interface Room3DViewerProps {
   roomWidthM: number;
@@ -50,6 +51,7 @@ export interface Room3DViewerProps {
   showDoors: boolean;
   hasIsland: boolean;
   hasTvUnit?: boolean;
+  wallCladdingMode?: WallCladdingMode;
   lightingMode: Room3DLightingMode;
   isAr?: boolean;
   onToggleDoorOpen: () => void;
@@ -137,6 +139,7 @@ export function Room3DViewer({
   showDoors,
   hasIsland,
   hasTvUnit,
+  wallCladdingMode = 'NONE',
   lightingMode,
   isAr = false,
   onToggleDoorOpen,
@@ -330,6 +333,36 @@ export function Room3DViewer({
             <boxGeometry args={[safeRoomW + wallThickness * 2, safeRoomH, wallThickness]} />
             <meshStandardMaterial color="#1e293b" roughness={0.85} />
           </mesh>
+
+          {/* 2B. Optional Architectural Wall-Cladding (Artificial Marble / Backlit Onyx / Fluted MDF) */}
+          {wallCladdingMode === 'ARTIFICIAL_MARBLE' && (
+            <mesh position={[0, safeRoomH / 2, backWallZ + 0.008]} receiveShadow>
+              <boxGeometry args={[safeRoomW - 0.12, safeRoomH - 0.12, 0.014]} />
+              <meshStandardMaterial color="#eae7e0" roughness={0.18} metalness={0.08} />
+            </mesh>
+          )}
+          {wallCladdingMode === 'BACKLIT_ONYX' && (
+            <mesh position={[0, safeRoomH / 2, backWallZ + 0.008]}>
+              <boxGeometry args={[safeRoomW - 0.12, safeRoomH - 0.12, 0.016]} />
+              <meshStandardMaterial
+                color="#d99b52"
+                emissive="#f59e0b"
+                emissiveIntensity={0.42}
+                roughness={0.25}
+              />
+            </mesh>
+          )}
+          {wallCladdingMode === 'FLUTED_MDF' &&
+            Array.from({ length: Math.min(28, Math.floor(safeRoomW / 0.16)) }).map((_, sIdx, arr) => {
+              const step = (safeRoomW - 0.2) / Math.max(1, arr.length);
+              const x = -safeRoomW / 2 + 0.1 + step * (sIdx + 0.5);
+              return (
+                <mesh key={`slat-${sIdx}`} position={[x, safeRoomH / 2, backWallZ + 0.01]} receiveShadow>
+                  <boxGeometry args={[0.045, safeRoomH - 0.08, 0.018]} />
+                  <meshStandardMaterial color="#6e4e3d" roughness={0.55} />
+                </mesh>
+              );
+            })}
 
           {/* 3. Left Cutaway Wall (Open on right/front for unobstructed 360 orbit) */}
           <mesh

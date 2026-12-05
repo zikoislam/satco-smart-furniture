@@ -3,7 +3,7 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useLocale } from 'next-intl';
 import Link from 'next/link';
-import { Room3DViewer } from '@/components/3d/Room3DViewer';
+import { Room3DViewer, WallCladdingMode } from '@/components/3d/Room3DViewer';
 import {
   Sparkles,
   UploadCloud,
@@ -43,6 +43,9 @@ const EGGER_3D_SWATCHES = [
   { id: 'black', labelEn: 'Matte Black U999', labelAr: 'أسود مطفي', carcass: '#1f242b', shutter: '#272c35' },
   { id: 'white', labelEn: 'Alpine White', labelAr: 'أبيض ألبين', carcass: '#d6d1c9', shutter: '#f3f1ed' },
   { id: 'walnut', labelEn: 'Dark Walnut', labelAr: 'جوز داكن', carcass: '#5c4033', shutter: '#6e4e3d' },
+  { id: 'formica', labelEn: 'Formica Stone', labelAr: 'فورمايكا حجري', carcass: '#64748b', shutter: '#94a3b8' },
+  { id: 'marble', labelEn: 'Artificial Marble', labelAr: 'رخام صناعي', carcass: '#d6d3cd', shutter: '#eae7e0' },
+  { id: 'onyx', labelEn: 'Onyx Resin', labelAr: 'أونيكس مضيء', carcass: '#b45309', shutter: '#d99b52' },
 ];
 
 interface AIStudioStudioProps {
@@ -141,6 +144,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
   const [shutterColor, setShutterColor] = useState<string>('#c2a382');
   const [hasIsland, setHasIsland] = useState<boolean>(false);
   const [hasTvUnit, setHasTvUnit] = useState<boolean>(false);
+  const [wallCladdingMode, setWallCladdingMode] = useState<WallCladdingMode>('NONE');
   const [hasManual3DEdit, setHasManual3DEdit] = useState<boolean>(false);
 
   const [isLoading, setIsLoading] = useState(false);
@@ -1473,6 +1477,7 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                 showDoors={showDoors}
                 hasIsland={hasIsland}
                 hasTvUnit={hasTvUnit}
+                wallCladdingMode={wallCladdingMode}
                 lightingMode={lightingMode}
                 isAr={isAr}
                 onToggleDoorOpen={() => setOpenDoors((v) => !v)}
@@ -1652,6 +1657,34 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
                       </button>
                     );
                   })}
+                </div>
+
+                {/* 3D Architectural Wall-Cladding Selector (Marble / Onyx / Fluted MDF) */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-800/80">
+                  <span className="text-[10px] font-bold text-slate-400 me-1">
+                    {isAr ? 'تكسية الجدار 3D:' : '3D Wall-Cladding:'}
+                  </span>
+                  {(
+                    [
+                      { id: 'NONE', en: 'Standard Wall', ar: 'جدار قياسي' },
+                      { id: 'ARTIFICIAL_MARBLE', en: 'Artificial Marble', ar: 'رخام صناعي' },
+                      { id: 'BACKLIT_ONYX', en: 'Backlit Onyx', ar: 'أونيكس مضيء' },
+                      { id: 'FLUTED_MDF', en: 'Fluted MDF', ar: 'MDF مضلع' },
+                    ] as const
+                  ).map((wc) => (
+                    <button
+                      key={wc.id}
+                      type="button"
+                      onClick={() => setWallCladdingMode(wc.id)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold border transition ${
+                        wallCladdingMode === wc.id
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                          : 'bg-[#0F172A] border-slate-800 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {isAr ? wc.ar : wc.en}
+                    </button>
+                  ))}
                 </div>
               </div>
 
