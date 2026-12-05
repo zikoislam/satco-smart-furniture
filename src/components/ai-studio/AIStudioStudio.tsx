@@ -36,6 +36,7 @@ import {
 } from '@/modules/ai-studio/ai-studio.types';
 import { parseDesignCommand } from '@/modules/ai-studio/command-parser';
 import { POPULAR_3D_DESIGNS, Room3DDesignPreset } from '@/modules/ai-studio/popular-designs';
+import { FreeConsultationOffer } from '@/components/marketing/FreeConsultationOffer';
 
 const EGGER_3D_SWATCHES = [
   { id: 'halifax', labelEn: 'Halifax Oak', labelAr: 'بلوط هاليفاكس', carcass: '#b68b5a', shutter: '#c2a382' },
@@ -2173,6 +2174,14 @@ export const AIStudioStudio: React.FC<AIStudioStudioProps> = ({ onConceptConfirm
           </div>
         </div>
       )}
+
+      {/* Free Consultation + 3D Design Lead Capture (Villa / Hotel / Office / Retail + UTM + WhatsApp + Pixels) */}
+      <div className="relative z-10 mt-8">
+        <FreeConsultationOffer
+          lang={lang}
+          defaultDesignSummary={`${roomType} (${cabWidthMm}x${cabHeightMm}x${cabDepthMm}mm, ${doorsCount} Doors${hasIsland ? ' + Island' : ''})`}
+        />
+      </div>
     </div>
   );
 };

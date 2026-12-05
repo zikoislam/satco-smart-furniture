@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { useLocale } from 'next-intl';
 import Link from 'next/link';
 import AiSoftwareNavbar from '@/components/navigation/AiSoftwareNavbar';
+import { FreeConsultationOffer } from '@/components/marketing/FreeConsultationOffer';
 
 export default function HomePage() {
   const locale = useLocale();
@@ -285,6 +286,9 @@ export default function HomePage() {
       </nav>
 
       <main className="max-w-7xl mx-auto px-4 md:px-8 py-6 space-y-8">
+        {/* Free Consultation + 3D Design Offer (Google / Meta / Instagram Reels Lead Capture) */}
+        <FreeConsultationOffer lang={isAr ? 'ar' : 'en'} />
+
         {/* 4. eBay-Style Hero Section + Hero-Matched Sample Box Showcase */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Main Full-Bleed Hero 3-Second Slider Card */}
