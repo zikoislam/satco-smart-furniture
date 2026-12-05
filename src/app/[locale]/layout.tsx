@@ -4,6 +4,7 @@ import { getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { Cairo, Inter } from 'next/font/google';
 import { routing } from '@/i18n/routing';
+import { FloatingHomeButton } from '@/components/common/FloatingHomeButton';
 import '../globals.css';
 
 const cairo = Cairo({
@@ -53,6 +54,7 @@ export default async function LocaleLayout({
       >
         <NextIntlClientProvider messages={messages}>
           {children}
+          <FloatingHomeButton />
         </NextIntlClientProvider>
       </body>
     </html>
