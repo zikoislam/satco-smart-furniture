@@ -338,7 +338,14 @@ export default function InstallerPwaPage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-6 pb-20">
+    <div
+      className="min-h-screen bg-cover bg-center bg-fixed"
+      style={{
+        backgroundImage:
+          "linear-gradient(to bottom, rgba(250, 250, 249, 0.90), rgba(245, 245, 244, 0.94)), url('https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?w=1600&auto=format&fit=crop&q=80')",
+      }}
+    >
+      <main className="mx-auto max-w-3xl px-4 py-6 pb-20">
       {/* Header */}
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
         <div className="flex items-center gap-2.5">
@@ -611,5 +618,6 @@ export default function InstallerPwaPage() {
         </button>
       </div>
     </main>
+    </div>
   );
 }

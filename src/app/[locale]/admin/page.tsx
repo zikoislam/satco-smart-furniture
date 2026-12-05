@@ -117,7 +117,14 @@ export default function AdminDashboardPage() {
   const TabBtn = ({ id, icon: Icon, label }: any) => <button onClick={() => setTab(id)} className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold uppercase tracking-wider ${tab===id?'bg-stone-900 text-white':'border border-stone-200 text-stone-600'}`}><Icon className="h-4 w-4" />{label}</button>;
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div
+      className="min-h-screen bg-cover bg-center bg-fixed"
+      style={{
+        backgroundImage:
+          "linear-gradient(to bottom, rgba(250, 250, 249, 0.90), rgba(245, 245, 244, 0.94)), url('https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?w=1600&auto=format&fit=crop&q=80')",
+      }}
+    >
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-stone-200 pb-5">
         <div><p className="text-[11px] font-bold uppercase tracking-[0.2em] text-stone-500">SATCO Admin Control Plane</p><h1 className="mt-1 text-3xl font-extrabold text-stone-900">Operations & Finance</h1></div>
         <a href={`/${locale}`} className="rounded-lg border border-stone-200 px-3 py-2 text-xs font-bold">Storefront</a>
@@ -327,5 +334,6 @@ export default function AdminDashboardPage() {
         );
       })()}
     </main>
+    </div>
   );
 }

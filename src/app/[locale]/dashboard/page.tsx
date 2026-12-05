@@ -55,7 +55,14 @@ export default function CustomerDashboardPage() {
   }, []);
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+    <div
+      className="min-h-screen bg-cover bg-center bg-fixed"
+      style={{
+        backgroundImage:
+          "linear-gradient(to bottom, rgba(250, 250, 249, 0.90), rgba(245, 245, 244, 0.94)), url('https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?w=1600&auto=format&fit=crop&q=80')",
+      }}
+    >
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
       <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-stone-200 pb-5">
         <div>
           <h1 className="text-2xl font-bold text-stone-900">{t('title')}</h1>
@@ -140,5 +147,6 @@ export default function CustomerDashboardPage() {
         </div>
       )}
     </main>
+    </div>
   );
 }
