@@ -37,7 +37,9 @@ export default function AdminDashboardPage() {
   const [landed, setLanded] = useState({ shipmentId: '', allocationMethod: 'BY_VALUE', applyToMaterialCost: false });
   const [tier, setTier] = useState({ channel: 'RETAIL', itemKey: '', quantity: '1' });
   const [wholesalePkg, setWholesalePkg] = useState<'PANELS' | 'MARBLE_ONYX' | 'BLUM_HARDWARE' | 'VILLA_B2B'>('PANELS');
-  const [wholesaleChannel, setWholesaleChannel] = useState<'telegram' | 'facebook' | 'haraj'>('telegram');
+  const [wholesaleChannel, setWholesaleChannel] = useState<'telegram' | 'facebook' | 'haraj' | 'snapchat' | 'tiktok' | 'instagram' | 'linkedin'>('snapchat');
+  const [dealerSqm, setDealerSqm] = useState<50 | 200 | 500>(200);
+  const [storyTopic, setStoryTopic] = useState<'FACTORY_TO_SITE' | 'INSTALL' | 'FINISHING'>('FACTORY_TO_SITE');
 
   const [customDesigns, setCustomDesigns] = useState<any[]>([]);
   const [newDesign, setNewDesign] = useState({
@@ -254,6 +256,10 @@ export default function AdminDashboardPage() {
                   <option value="VILLA_B2B">Villa / Hotel / Office B2B Turnkey</option>
                 </select>
                 <select className={inputCls} value={wholesaleChannel} onChange={e=>setWholesaleChannel(e.target.value as any)}>
+                  <option value="snapchat">Snapchat KSA (سناب شات)</option>
+                  <option value="tiktok">TikTok KSA</option>
+                  <option value="instagram">Instagram Reels</option>
+                  <option value="linkedin">LinkedIn B2B Outreach</option>
                   <option value="telegram">Telegram Contractor Group</option>
                   <option value="facebook">Facebook Wholesale Group</option>
                   <option value="haraj">Haraj Listing</option>
@@ -264,6 +270,58 @@ export default function AdminDashboardPage() {
                 <button type="button" onClick={()=>{ navigator.clipboard?.writeText(generatedPost); setNotice('Wholesale post copied to clipboard!'); }} className={btnCls}>Copy Post</button>
                 <a href={`https://t.me/share/url?url=${encodeURIComponent(trackedUrl)}&text=${encodeURIComponent(generatedPost)}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-bold text-white hover:bg-sky-500">Share to Telegram</a>
               </div>
+            </section>
+
+            {/* 3. B2B Dealer / Reseller Volume Tiers (50 / 200 / 500 m²) + Sample Kit */}
+            <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-stone-900">3. B2B Dealer & Reseller Program (m² Tiers)</h2>
+                <a href={`/${locale}/sample-box`} className="text-xs font-bold text-amber-700 underline">Send Designer Sample Kit →</a>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { sqm: 50 as const, disc: '8% OFF', rate: 165 },
+                  { sqm: 200 as const, disc: '15% OFF', rate: 153 },
+                  { sqm: 500 as const, disc: '22% OFF', rate: 140 },
+                ]).map((t) => (
+                  <button key={t.sqm} type="button" onClick={()=>setDealerSqm(t.sqm)} className={`rounded-xl border p-3 text-left transition ${dealerSqm===t.sqm ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-200 bg-stone-50 text-stone-800'}`}>
+                    <div className="text-xs font-black">{t.sqm} m² Tier</div>
+                    <div className={`text-[11px] font-bold ${dealerSqm===t.sqm ? 'text-amber-300' : 'text-emerald-700'}`}>{t.disc} · {t.rate} SAR/m²</div>
+                  </button>
+                ))}
+              </div>
+              <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 text-xs flex justify-between items-center">
+                <span>Estimated {dealerSqm} m² Dealer Order (Egger + CNC):</span>
+                <strong className="font-mono text-stone-900">{(dealerSqm * (dealerSqm===50 ? 165 : dealerSqm===200 ? 153 : 140)).toLocaleString()} SAR</strong>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a href="https://www.linkedin.com/search/results/people/?keywords=interior%20designer%20Riyadh%20Jeddah" target="_blank" rel="noopener noreferrer" className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-bold text-white hover:bg-blue-600">LinkedIn: Interior Designers</a>
+                <a href="https://www.linkedin.com/search/results/companies/?keywords=fit%20out%20contractor%20engineering%20office%20Saudi%20Arabia" target="_blank" rel="noopener noreferrer" className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-bold text-white hover:bg-blue-800">LinkedIn: Contractors & Offices</a>
+              </div>
+            </section>
+
+            {/* 4. Snapchat, TikTok & Instagram Reels: "Factory to Site" Short Video Story */}
+            <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm space-y-4">
+              <h2 className="text-base font-bold text-stone-900">4. Snapchat / TikTok / Reels: Factory-to-Site Stories</h2>
+              <select className={inputCls} value={storyTopic} onChange={e=>setStoryTopic(e.target.value as any)}>
+                <option value="FACTORY_TO_SITE">🏭 Factory to Site (من المصنع إلى الموقع)</option>
+                <option value="INSTALL">🔧 Product Install & Blum Soft-Close</option>
+                <option value="FINISHING">✨ Finishing Close-Up (Marble / Backlit Onyx / Egger)</option>
+              </select>
+              {(() => {
+                const storyScripts: Record<typeof storyTopic, string> = {
+                  FACTORY_TO_SITE: `🎬 [0-5s] قص ألواح Egger بالليزر CNC في مصنع جدة\n🚚 [5-15s] شحن وتغليف آمن إلى موقع الفيلا في الرياض\n✨ [15-30s] النتيجة النهائية: خزانة فاخرة مع إنارة LED!\n🎁 اطلب تصميمك 3D مجاناً: ${baseUrl}/${locale}/ai-studio?utm_source=${wholesaleChannel}_story&utm_campaign=factory_to_site`,
+                  INSTALL: `🎬 [0-10s] تركيب مفصلات Blum ناعمة الإغلاق وأبواب سحاب\n💡 [10-20s] اختبار الجودة والمتانة 100%\n📲 احجز معاينة مجانية: ${baseUrl}/${locale}/ai-studio?utm_source=${wholesaleChannel}_story&utm_campaign=product_install`,
+                  FINISHING: `🎬 [0-10s] لقطة قريبة لبديل الرخام والأونيكس المضيء Backlit Onyx\n⚡ [10-25s] تفاصيل شريط الحواف الألماني Rehau 1mm\n🎁 صمم غرفتك بـ 3D الآن: ${baseUrl}/${locale}/ai-studio?utm_source=${wholesaleChannel}_story&utm_campaign=finishing_closeup`,
+                };
+                const script = storyScripts[storyTopic];
+                return (
+                  <>
+                    <textarea readOnly rows={4} className={`${inputCls} bg-stone-50 font-sans text-xs`} value={script} />
+                    <button type="button" onClick={()=>{ navigator.clipboard?.writeText(script); setNotice('Video story script copied!'); }} className={btnCls}>Copy Snapchat / TikTok / Reels Script</button>
+                  </>
+                );
+              })()}
             </section>
           </div>
         );
