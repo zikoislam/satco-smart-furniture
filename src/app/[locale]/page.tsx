@@ -7,6 +7,7 @@ import Link from 'next/link';
 import AiSoftwareNavbar from '@/components/navigation/AiSoftwareNavbar';
 import { FreeConsultationOffer } from '@/components/marketing/FreeConsultationOffer';
 import { SaudiTrustSection } from '@/components/marketing/SaudiTrustSection';
+import { SaudiShowroomsSection } from '@/components/marketing/SaudiShowroomsSection';
 
 export default function HomePage() {
   const locale = useLocale();
@@ -292,6 +293,9 @@ export default function HomePage() {
 
         {/* Saudi Trust Pillars: Arabic Video Reviews, SASO/ISO, 10-Year Warranty, CR & VAT */}
         <SaudiTrustSection lang={isAr ? 'ar' : 'en'} />
+
+        {/* All-Saudi Showrooms & Offices Directory + LocalBusiness SEO Schema */}
+        <SaudiShowroomsSection lang={isAr ? 'ar' : 'en'} />
 
         {/* 4. eBay-Style Hero Section + Hero-Matched Sample Box Showcase */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
